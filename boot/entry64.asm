@@ -2,50 +2,53 @@ BITS 64
 default rel
 
 section .text
-global efi_enter_kernel, efi_keyboard_irq, efi_trap
-extern efi_start_kernel, terminal_handle_keyboard_input
+global efi_enter_kernel, switch_stack, int80, trap
+extern start_kernel, system_call, kernel_trap
 
 efi_enter_kernel:
     cli
     cld
     lea rsp, [stack_top]
-    xor ebp, ebp
-    call efi_start_kernel
+    mov edx, esi            ; PS/2 keyboard
+    mov esi, 1              ; GOP framebuffer
+    call start_kernel
 
-idle:
-    hlt
-    jmp idle
+; The C ABI saves everything else across the call.
+switch_stack:
+    push rbp
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    mov [rdi], rsp
+    mov rsp, rsi
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    pop rbp
+    ret
 
-efi_trap:
-    cli
-    jmp idle
-
-efi_keyboard_irq:
-    ; Long mode pushes a 40-byte frame from a 16-byte-aligned RSP.
-    ; Saving the 9 caller-saved registers realigns the stack for the C call.
-    push rax
-    push rcx
-    push rdx
-    push rsi
-    push rdi
-    push r8
-    push r9
-    push r10
-    push r11
+int80:
+    push rbx
+    mov rbx, rsp
+    and rsp, -16
     cld
-    call terminal_handle_keyboard_input
-    mov al, 0x20
-    out 0x20, al
-    pop r11
-    pop r10
-    pop r9
-    pop r8
-    pop rdi
-    pop rsi
-    pop rdx
-    pop rcx
-    pop rax
+    mov rcx, rdx
+    mov rdx, rsi
+    mov rsi, rdi
+    mov edi, eax
+    call system_call
+    mov rsp, rbx
+    pop rbx
     iretq
+
+trap:
+    cld
+    and rsp, -16
+    call kernel_trap
 
 section .bss
 align 16

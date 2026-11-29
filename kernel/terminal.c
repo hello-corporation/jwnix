@@ -1,191 +1,117 @@
-#include <terminal.h>
-#include <keyboard.h>
-#include <stdlib.h>
-#include <types.h>
-
-#ifdef __i386__
-#include <io.h>
-
-static volatile u16 *const vga_buffer = (volatile u16 *)0xb8000;
-#else
 #include <framebuffer.h>
-#endif
+#include <io.h>
+#include <keyboard.h>
+#include <terminal.h>
 
-static struct terminal term = {
-    .fg_color   = COLOR_LIGHT_GREY,
-    .bg_color   = COLOR_BLACK,
-#ifdef __i386__
-    .row        = CURSOR_START_LINE,
-#endif
-};
+#define COM1 0x3f8
+#define TEXT 0x0700
 
-void cursor_draw(void)
+static volatile u16 *const vga = (volatile u16 *)0xb8000;
+static bool graphics, ps2, serial;
+static unsigned row, col;
+
+void terminal_init(bool use_graphics, bool ps2_keyboard)
 {
-#ifdef __i386__
-    /* Update the cursor location in memory */
-    u16 cursor = term.col + VGA_WIDTH * term.row;
-
-    /* Then tell the hardware about it */
-    outb(0x3d4, 0x0f);
-    outb(0x3d5, cursor & 0xff);
-    outb(0x3d4, 0x0e);
-    outb(0x3d5, cursor >> 8);
-#endif
+    graphics = use_graphics;
+    ps2 = ps2_keyboard;
+    serial = inb(COM1 + 5) != 0xff;
+    if (serial) {
+        outb(COM1 + 1, 0);
+        outb(COM1 + 3, 0x80);       /* set the divisor for 115200 baud */
+        outb(COM1, 1);
+        outb(COM1 + 1, 0);
+        outb(COM1 + 3, 3);          /* 8 data bits, no parity, one stop bit */
+        outb(COM1 + 2, 0xc7);
+        outb(COM1 + 4, 3);
+    }
+    if (graphics)
+        framebuffer_clear();
+    else
+        for (unsigned i = 0; i < VGA_WIDTH * VGA_HEIGHT; i++)
+            vga[i] = TEXT | ' ';
 }
 
-void cursor_init(void)
+static void serial_put(u8 c)
 {
-    cursor_draw();
+    while (!(inb(COM1 + 5) & 0x20))
+        asm volatile("pause");
+    outb(COM1, c);
 }
 
-void terminal_set_fg_color(char fg)
+static void screen_put(u8 c)
 {
-    term.fg_color = fg;
+    if (graphics)
+        framebuffer_putentryat(TEXT | c, col, row);
+    else
+        vga[row * VGA_WIDTH + col] = TEXT | c;
 }
 
-void terminal_set_bg_color(char bg)
+void terminal_putchar(u8 c)
 {
-    term.bg_color = bg;
-}
-
-
-/* uses global term variable */
-u16 make_vgaentry(u8 character)
-{
-    return character | (u16)term.fg_color << 8 | (u16)term.bg_color << 12;
-}
-
-
-/* uses global term variable */
-void terminal_initialize(void)
-{
-    for (u32 y = 0; y < VGA_HEIGHT; y++)
-        for (u32 x = 0; x < VGA_WIDTH; x++)
-            terminal_putentryat(' ', x, y);
-}
-
-
-/* uses global term variable */
-void terminal_putentryat(unsigned char c, unsigned int x, unsigned int y)
-{
-    u16 entry = make_vgaentry(c);
-#ifdef __i386__
-    vga_buffer[y * VGA_WIDTH + x] = entry;
-#else
-    framebuffer_putentryat(entry, x, y);
-#endif
-}
-
-/* uses global term variable */
-void terminal_putchar(unsigned char c)
-{
-    int i;
-
-    if (c == 0x00)
-        return;
-    else if (c == BS) {
-        if (term.col == 0) {
-            if (term.row == 0)
-                return;
-            term.col = VGA_WIDTH;
-            term.row--;
-        }
-        terminal_putentryat(' ', --term.col, term.row);
-    } else if (c == LF) {
-        term.col = 0;
-        term.row++;
-    } else if (c == TAB) {
-        for (i = 0; i < 4; i++)
-            terminal_putchar(' ');
-    } else {
-        terminal_putentryat(c, term.col, term.row);
-        if (++term.col == VGA_WIDTH) {
-            term.col = 0;
-            term.row++;
+    if (serial) {
+        if (c == '\n')
+            serial_put('\r');
+        serial_put(c);
+        if (c == '\b') {
+            serial_put(' ');
+            serial_put('\b');
         }
     }
-    if (term.row == VGA_HEIGHT)
-        term.row = 0;
-    cursor_draw();
+    if (c == '\r') {
+        col = 0;
+    } else if (c == '\n') {
+        col = 0;
+        row++;
+    } else if (c == '\b') {
+        if (col || row) {
+            if (!col) {
+                col = VGA_WIDTH;
+                row--;
+            }
+            col--;
+            screen_put(' ');
+        }
+    } else if (c == '\t') {
+        do {
+            terminal_putchar(' ');
+        } while (col % 8);
+        return;
+    } else if (c >= ' ') {
+        screen_put(c);
+        if (++col == VGA_WIDTH) {
+            col = 0;
+            row++;
+        }
+    }
+    if (row == VGA_HEIGHT) {
+        row--;
+        if (graphics) {
+            framebuffer_scroll();
+        } else {
+            for (unsigned i = 0; i < row * VGA_WIDTH; i++)
+                vga[i] = vga[i + VGA_WIDTH];
+            for (unsigned i = 0; i < VGA_WIDTH; i++)
+                vga[row * VGA_WIDTH + i] = TEXT | ' ';
+        }
+    }
+    if (!graphics) {
+        unsigned cursor = row * VGA_WIDTH + col;
+        outb(0x3d4, 0x0f);
+        outb(0x3d5, cursor);
+        outb(0x3d4, 0x0e);
+        outb(0x3d5, cursor >> 8);
+    }
 }
- 
+
 void terminal_writestring(const char *str)
 {
-    size_t i, len = strlen(str);
-    for (i = 0; i < len; i++)
-        terminal_putchar(str[i]);
+    while (*str)
+        terminal_putchar(*str++);
 }
 
-void _terminal_print_byte(u8 c)
+int terminal_getchar(void)
 {
-    u8 nybble1   = (c & 0x0f);
-    u8 nybble2   = (c & 0xf0) >> 4;
-    u8 bytes[16] = {'0','1','2','3','4','5','6','7',
-                    '8','9','a','b','c','d','e','f'};
-    char hexstr[6] = {'0', 'x', bytes[nybble2], bytes[nybble1], ' ', 0};
-
-    terminal_writestring(hexstr);
+    if (serial && (inb(COM1 + 5) & 1))
+        return inb(COM1);
+    return ps2 ? keyboard_getchar() : 0;
 }
-
-void terminal_print_byte(u8 c)
-{
-    u8 nybble1   = (c & 0x0f);
-    u8 nybble2   = (c & 0xf0) >> 4;
-    u8 bytes[16] = {'0','1','2','3','4','5','6','7',
-                    '8','9','a','b','c','d','e','f'};
-    char hexstr[6] = {'0', 'x', bytes[nybble2], bytes[nybble1], ' ', 0};
-
-    terminal_writestring(hexstr);
-}
-
-void terminal_print_word(u16 c)
-{
-    u8 nybble1   = (c & 0x000f);
-    u8 nybble2   = (c & 0x00f0) >> 4;
-    u8 nybble3   = (c & 0x0f00) >> 8;
-    u8 nybble4   = (c & 0xf000) >> 12;
-    u8 bytes[16] = {'0','1','2','3','4','5','6','7',
-                    '8','9','a','b','c','d','e','f'};
-    char hexstr[8] = {'0', 'x', bytes[nybble4], bytes[nybble3], 
-                                bytes[nybble2], bytes[nybble1], ' ', 0};
-    terminal_writestring(hexstr);
-}
-
-unsigned char terminal_handle_keyboard_input(void)
-{
-    unsigned char c = keyboard_getkey();
-
-    if      (c == RESTING)          return c;
-    else if (c == KEY_DN(ALT))      kbd.alt_pressed  = 1;
-    else if (c == KEY_UP(ALT))      kbd.alt_pressed  = 0;
-    else if (c == KEY_DN(CTRL))     kbd.ctrl_pressed = 1;
-    else if (c == KEY_UP(CTRL))     kbd.ctrl_pressed = 0;
-    else if ((c == KEY_DN(LSHIFT)) || (c == KEY_DN(RSHIFT)))
-        kbd.shift_pressed = 1;
-    else if ((c == KEY_UP(LSHIFT)) || (c == KEY_UP(RSHIFT)))
-        kbd.shift_pressed = 0;
-
-#define __fun__
-#ifdef  __fun__
-    else if (c == F1)   term.fg_color = COLOR_GREEN;
-    else if (c == F2)   term.fg_color = COLOR_BLUE;
-    else if (c == F3)   term.fg_color = COLOR_CYAN;
-    else if (c == F4)   term.fg_color = COLOR_RED;
-    else if (c == F5)   term.bg_color = COLOR_MAGENTA;
-    else if (c == F6)   term.bg_color = COLOR_GREEN;
-    else if (c == F7)   term.bg_color = COLOR_BLUE;
-    else if (c == F8)   term.bg_color = COLOR_CYAN;
-    else if (c == F9)   term.bg_color = COLOR_RED;
-    else if (c == F10)  term.bg_color = COLOR_MAGENTA;
-    // else if (c == F11)  nasm_function();
-    else if (c == F12) {
-        term.fg_color = COLOR_LIGHT_GREY;
-        term.bg_color = COLOR_BLACK;
-    }
-#endif
-
-    else if (c <= 0x40)
-        terminal_putchar(kbd.shift_pressed ? keyboard_upper(c) : keyboard_lower(c));
-    return c;
-}
-

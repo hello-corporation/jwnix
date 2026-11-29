@@ -1,7 +1,11 @@
-#ifndef _STRING_H
-#define _STRING_H
+#ifndef JWNIX_STDLIB_H
+#define JWNIX_STDLIB_H
 
 #include <types.h>
-size_t strlen(const char *str);
 
-#endif /* _STRING_H */
+void *memcpy(void *dst, const void *src, size_t count);
+int memcmp(const void *a, const void *b, size_t count);
+size_t strlen(const char *str);
+int strcmp(const char *a, const char *b);
+
+#endif

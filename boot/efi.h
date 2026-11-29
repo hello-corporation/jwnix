@@ -12,6 +12,7 @@ typedef void *efi_handle;
 #define EFI_INVALID_PARAMETER  ((1ull << 63) | 2)
 #define EFI_UNSUPPORTED        ((1ull << 63) | 3)
 #define EFI_BUFFER_TOO_SMALL   ((1ull << 63) | 5)
+#define EFI_LOADER_CODE        1
 #define EFI_LOADER_DATA        2
 
 struct efi_guid {
@@ -28,7 +29,9 @@ struct efi_header {
 /* Entries through LocateProtocol, in firmware table order. */
 struct efi_boot_services {
     struct efi_header header;
-    void *raise_tpl, *restore_tpl, *allocate_pages, *free_pages;
+    void *raise_tpl, *restore_tpl;
+    efi_status (EFIAPI *allocate_pages)(u32, u32, size_t, u64 *);
+    efi_status (EFIAPI *free_pages)(u64, size_t);
     efi_status (EFIAPI *get_memory_map)(size_t *, void *, size_t *, size_t *, u32 *);
     efi_status (EFIAPI *allocate_pool)(u32, size_t, void **);
     efi_status (EFIAPI *free_pool)(void *);

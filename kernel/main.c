@@ -1,70 +1,54 @@
-#include <common.h>
+#include <terminal.h>
+#include <unix.h>
 
-static void print_init_msg(void)
+struct gate {
+    u16 offset_low, selector;
+    u8 ist, flags;
+    u16 offset_middle;
+    u32 offset_high, reserved;
+};
+
+static struct gate idt[256];
+extern void int80(void), trap(void);
+
+static struct gate gate(void (*handler)(void), u16 cs)
 {
-    terminal_set_fg_color(COLOR_MAGENTA);
-    terminal_writestring("Successfully linked with C!\n");
-    terminal_set_fg_color(COLOR_LIGHT_GREY);
+    u64 address = (u64)handler;
+    return (struct gate){
+        .offset_low = address, .selector = cs, .flags = 0x8e,
+        .offset_middle = address >> 16, .offset_high = address >> 32
+    };
 }
 
-#ifdef __i386__
-const volatile u8 *videomode             = (const u8 *)0x0449;
-const volatile u16 *video_base_io_port   = (const u16 *)0x0463;
-const volatile u8 *hard_drives_detected  = (const u8 *)0x0475;
-const volatile u16 *num_text_columns     = (const u16 *)0x044a;
-const volatile u16 *keyboard_buffer_start = (const u16 *)0x0480;
-const volatile u16 *keyboard_buffer_end   = (const u16 *)0x0482;
-
-static void print_bios_data_area_info(void)
+static void interrupts_init(void)
 {
-    //terminal_set_fg_color(COLOR_LIGHT_BLUE);
-    //terminal_writestring("======================================\n");
-    //terminal_set_fg_color(COLOR_WHITE);
-    //terminal_writestring("Reading the BIOS data area\n");
-    terminal_set_fg_color(COLOR_LIGHT_GREEN);
+    u16 cs;
+    asm volatile("mov %%cs, %0" : "=r"(cs));
+    for (unsigned i = 0; i < 256; i++)
+        idt[i] = gate(trap, cs);
+    idt[0x80] = gate(int80, cs);
 
-    terminal_writestring("Video mode is: ");
-    terminal_print_byte(*videomode); /* 0x03 = 16 color 80*25 textmode */
-    terminal_writestring("\n");
-
-    terminal_writestring("Video base I/O port is: ");
-    terminal_print_word(*video_base_io_port);
-    terminal_writestring("\n");
-
-    terminal_writestring("Number of hard drives detected: ");
-    terminal_print_byte(*hard_drives_detected);
-    terminal_writestring("\n");
-
-    terminal_writestring("Number of columns (text mode): ");
-    terminal_print_word(*num_text_columns);
-    terminal_writestring("\n");
-
-    terminal_writestring("Keyboard buffer start: ");
-    terminal_print_word(*keyboard_buffer_start);
-    terminal_writestring("\n");
-
-    terminal_writestring("Keyboard buffer end:   ");
-    terminal_print_word(*keyboard_buffer_end);
-    terminal_writestring("\n");
-
-    terminal_set_fg_color(COLOR_LIGHT_BLUE);
-    terminal_writestring("======================================\n");
-    terminal_set_fg_color(COLOR_LIGHT_GREY);
-}
-#endif
-
-
-void start_kernel(void)
-{
-#ifdef __i386__
-    cursor_init();
-    print_init_msg();
-    print_bios_data_area_info();
-#else
-    terminal_writestring("JasonWnix is booting...\n");
-    terminal_set_fg_color(COLOR_GREEN);
-    terminal_writestring("JasonWnix made it to long mode.\n");
-    print_init_msg();
-#endif
+    const struct {
+        u16 limit;
+        u64 base;
+    } __attribute__((packed)) idtr = { sizeof idt - 1, (u64)idt };
+    asm volatile("lidt %0" : : "m"(idtr) : "memory");
 }
 
+_Noreturn void kernel_trap(void)
+{
+    terminal_writestring("\ntrap\n");
+    for (;;)
+        asm volatile("hlt");
+}
+
+_Noreturn void start_kernel(void *programs, bool graphics, bool ps2)
+{
+    terminal_init(graphics, ps2);
+    interrupts_init();
+    unix_init(programs);
+    terminal_writestring("jwnix\n");
+    char *argv[] = { "sh", 0 };
+    for (;;)
+        sh(1, argv);
+}

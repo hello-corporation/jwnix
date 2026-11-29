@@ -1,7 +1,7 @@
 #include "efi.h"
-#include <common.h>
 #include <framebuffer.h>
-#include <io.h>
+#include <terminal.h>
+#include <unix.h>
 
 static const struct efi_guid gop_guid = {
     0x9042a9de, 0x23dc, 0x4a38, {0x96, 0xfb, 0x7a, 0xde, 0xd0, 0x80, 0x51, 0x6a}
@@ -57,7 +57,6 @@ static bool has_ps2_keyboard(const struct efi_system_table *system)
         xsdt->header.length < sizeof(xsdt->header))
         return false;
 
-    bool has_8042 = false, has_pic = false;
     u32 entries = (xsdt->header.length - sizeof(xsdt->header)) / sizeof(u64);
     for (u32 i = 0; i < entries; i++) {
         const struct acpi_table_header *table = (const void *)xsdt->entries[i];
@@ -66,12 +65,9 @@ static bool has_ps2_keyboard(const struct efi_system_table *system)
             continue;
         /* Bit 1 of the FADT Boot Architecture Flags indicates an i8042. */
         if (bytes_equal(table->signature, "FACP", 4) && table->length >= 111)
-            has_8042 = (bytes[109] & 2) != 0;
-        /* Bit 0 of the MADT flags indicates a PC/AT-compatible PIC. */
-        if (bytes_equal(table->signature, "APIC", 4) && table->length >= 44)
-            has_pic = (bytes[40] & 1) != 0;
+            return (bytes[109] & 2) != 0;
     }
-    return has_8042 && has_pic;
+    return false;
 }
 
 static bool usable_mode(const struct efi_gop_info *info)
@@ -148,7 +144,7 @@ static efi_status leave_firmware(efi_handle image, struct efi_boot_services *boo
     }
 }
 
-extern void efi_enter_kernel(bool ps2_keyboard) __attribute__((noreturn));
+extern _Noreturn void efi_enter_kernel(void *programs, bool ps2_keyboard);
 
 efi_status EFIAPI efi_main(efi_handle image, struct efi_system_table *system)
 {
@@ -161,55 +157,15 @@ efi_status EFIAPI efi_main(efi_handle image, struct efi_system_table *system)
     }
 
     bool ps2_keyboard = has_ps2_keyboard(system);
-    efi_status status = leave_firmware(image, boot);
+    u64 programs;
+    size_t pages = (TASKS * FILE_BYTES + 4095) / 4096;
+    efi_status status = boot->allocate_pages(0, EFI_LOADER_CODE, pages, &programs);
     if (status != EFI_SUCCESS)
         return status;
-    efi_enter_kernel(ps2_keyboard);
-}
-
-struct idt_gate {
-    u16 offset_low, selector;
-    u8 ist, flags;
-    u16 offset_middle;
-    u32 offset_high, reserved;
-};
-
-static struct idt_gate idt[256];
-extern void efi_keyboard_irq(void), efi_trap(void), pic_remap(void);
-
-static struct idt_gate interrupt_gate(void (*handler)(void))
-{
-    u64 address = (u64)handler;
-    u16 cs;
-    asm volatile("mov %%cs, %0" : "=r"(cs));
-    return (struct idt_gate) {
-        .offset_low = address,
-        .selector = cs,
-        .flags = 0x8e,
-        .offset_middle = address >> 16,
-        .offset_high = address >> 32,
-    };
-}
-
-void efi_start_kernel(bool ps2_keyboard)
-{
-    struct idt_gate trap = interrupt_gate(efi_trap);
-    for (size_t i = 0; i < sizeof(idt) / sizeof(idt[0]); i++)
-        idt[i] = trap;
-    idt[0x21] = interrupt_gate(efi_keyboard_irq);
-
-    const struct {
-        u16 limit;
-        u64 base;
-    } __attribute__((packed)) idtr = { sizeof(idt) - 1, (u64)idt };
-    asm volatile("lidt %0" : : "m"(idtr) : "memory");
-
-    framebuffer_clear();
-    start_kernel();
-    if (ps2_keyboard) {
-        pic_remap();
-        outb(0x21, 0xfd);
-        outb(0xa1, 0xff);
-        asm volatile("sti" : : : "memory");
+    status = leave_firmware(image, boot);
+    if (status != EFI_SUCCESS) {
+        boot->free_pages(programs, pages);
+        return status;
     }
+    efi_enter_kernel((void *)programs, ps2_keyboard);
 }

@@ -1,12 +1,9 @@
-; The BIOS loads this sector at 0x7c00. The linker puts the protected-mode
-; kernel in the sectors immediately after it, at the addresses we load below.
-
+; The kernel follows this sector on floppy, CD, and hybrid USB.
 BITS 16
 section .boot progbits alloc exec nowrite align=1
 extern _start, kernel_sectors
 
-    jmp 0x0000:start
-
+    jmp 0:start
 start:
     cli
     xor ax, ax
@@ -15,75 +12,75 @@ start:
     mov ss, ax
     mov sp, 0x7c00
     cld
-    mov [drive], dl
     sti
+    mov [drive], dl
 
-    mov ax, 0x0003              ; Set 80x25 color text mode and clear the screen.
+    mov ax, 3
     int 0x10
+    mov si, greeting
+    call print
 
-    ; Sector numbers are one-based. The linker limits this read to a single
-    ; 18-sector track so it works on both floppy and El Torito floppy emulation.
-    mov si, 3
-.read_kernel:
-    xor ax, ax
-    mov es, ax
-    mov bx, _start
-    mov cx, 2                   ; Cylinder 0, sector 2
-    xor dh, dh                  ; Head 0
+    mov di, kernel_sectors
+.next:
     mov dl, [drive]
-    mov ax, 0x0200 + kernel_sectors
+    mov si, packet
+    test dl, 0x80
+    jnz .hard_disk
+    ; 1.44 MiB floppy geometry. Convert LBA to cylinder, head, sector.
+    mov ax, [sector]
+    div byte [track_size]
+    mov cl, ah
+    inc cl
+    mov dh, al
+    and dh, 1
+    shr al, 1
+    mov ch, al
+    mov bx, [target]
+    mov ax, 0x0201
+    jmp .read
+.hard_disk:
+    mov ah, 0x42
+.read:
+    push di
     int 0x13
-    jnc .loaded
-    xor ax, ax                  ; Reset the drive before retrying.
-    mov dl, [drive]
-    int 0x13
-    dec si
-    jnz .read_kernel
+    pop di
+    jc .error
+    inc word [sector]
+    add word [target], 512
+    dec di
+    jnz .next
+    jmp 0:_start
+
+.error:
     mov si, disk_error
-    call printmsg
+    call print
     cli
 .halt:
     hlt
     jmp .halt
 
-.loaded:
-    cli
-    mov si, initmsg
-    call printmsg
-
-    ; Write "OK!" at the end of the top row to test real-mode interrupts.
-    ; Do this after the last firmware call, since the demos replace BIOS vectors.
-    call fill_interrupt_vector_table
-    call test_real_mode_interrupts
-
-    lgdt [GDTR32]
-    mov eax, cr0
-    or eax, 1
-    mov cr0, eax
-    jmp 0x0008:_start
-
-%include "boot/gdt.asm"
-%include "boot/interrupt16.asm"
-
-printmsg:
-    mov ax, 0xb800
-    mov es, ax
-    xor di, di
-    mov ah, 0x07
-.next:
+print:
     lodsb
     test al, al
     jz .done
-    stosw
-    jmp .next
+    mov ah, 0x0e
+    xor bx, bx
+    int 0x10
+    jmp print
 .done:
     ret
 
-initmsg:    db "JasonWnix is booting...", 0
-disk_error: db "Could not read the JasonWnix kernel.", 0
+greeting:   db "JasonWnix is booting...", 0
+disk_error: db "Disk read error", 0
 drive:      db 0
+track_size: db 18
+align 4
+packet: db 16, 0
+        dw 1
+target: dw _start, 0
+sector: dq 1
 
-; The ISO also uses this sector as its MBR when booted from USB.
+; The last 66 bytes form the partition table and signature on a USB disk.
 times 446-($-$$) db 0
 times 64 db 0
 dw 0xaa55

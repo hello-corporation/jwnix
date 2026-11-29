@@ -5,44 +5,35 @@ CC = gcc
 NASM ?= nasm
 OBJCOPY ?= objcopy
 MKISOFS ?= mkisofs
-PYTHON ?= python3
 QEMU ?= qemu-system-x86_64
+QEMUFLAGS ?=
 
 CPPFLAGS += -Iinclude -Ikernel -Idrivers
 CFLAGS ?= -Os -Wall -Wextra
-KERNEL_CFLAGS := -std=gnu11 -ffreestanding -fno-stack-protector -mgeneral-regs-only \
-                 -fno-asynchronous-unwind-tables -fno-unwind-tables
-BIOS_CFLAGS := -m32 -fno-pic -fno-pie
-EFI_CFLAGS := -m64 -fpie -mno-red-zone -fshort-wchar
+KERNEL_CFLAGS := -std=gnu11 -m64 -ffreestanding -fpie -mno-red-zone -fshort-wchar \
+                 -mgeneral-regs-only -fno-stack-protector -fno-asynchronous-unwind-tables
 
-include kernel/Makefile drivers/Makefile
-
-BIOS_OBJECTS := $(addprefix .build/bios/,boot/boot.o kernel/entry32.o $(obj))
-EFI_OBJECTS := $(addprefix .build/efi/,boot/efi.o boot/entry64.o kernel/framebuffer.o $(obj))
+OBJECTS := $(addprefix .build/,boot/entry64.o drivers/keyboard.o kernel/main.o \
+           kernel/terminal.o kernel/framebuffer.o kernel/stdlib.o kernel/unix.o \
+           usr/sh.o usr/cmd.o usr/as.o usr/cc.o)
+BIOS_OBJECTS := .build/boot/boot.o .build/boot/bios.o $(OBJECTS)
+EFI_OBJECTS := .build/boot/efi.o $(OBJECTS)
 ISO_DIR := .build/iso
 
-.PHONY: all iso run clean
+.PHONY: all iso qemu run clean
 all: jasonwnix
 iso: jasonwnix.iso
 
-.build/bios/%.o: %.c Makefile
+.build/%.o: %.c Makefile
 	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(KERNEL_CFLAGS) $(BIOS_CFLAGS) -MMD -MP -c $< -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(KERNEL_CFLAGS) -MMD -MP -c $< -o $@
 
-.build/efi/%.o: %.c Makefile
-	@mkdir -p $(@D)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(KERNEL_CFLAGS) $(EFI_CFLAGS) -MMD -MP -c $< -o $@
-
-.build/bios/%.o: %.asm
-	@mkdir -p $(@D)
-	$(NASM) -f elf32 -MD $(@:.o=.d) -o $@ $<
-
-.build/efi/%.o: %.asm
+.build/%.o: %.asm
 	@mkdir -p $(@D)
 	$(NASM) -f elf64 -MD $(@:.o=.d) -o $@ $<
 
 .build/bios.elf: linker.ld $(BIOS_OBJECTS)
-	$(LD) -m elf_i386 -z noexecstack -T $< -o $@ $(BIOS_OBJECTS)
+	$(LD) -m elf_x86_64 -z noexecstack -T $< -o $@ $(BIOS_OBJECTS)
 
 .build/bios.bin: .build/bios.elf
 	$(OBJCOPY) -O binary $< $@
@@ -68,13 +59,20 @@ $(ISO_DIR)/efi.img: .build/BOOTX64.EFI
 	mmd -i $@ ::/EFI ::/EFI/BOOT
 	mcopy -i $@ $< ::/EFI/BOOT/
 
-jasonwnix.iso: .build/bios.bin $(ISO_DIR)/bios.img $(ISO_DIR)/efi.img boot/iso-mbr.py
+.build/iso-mbr: boot/iso-mbr.c
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $< -o $@
+
+jasonwnix.iso: .build/bios.bin $(ISO_DIR)/bios.img $(ISO_DIR)/efi.img .build/iso-mbr
 	$(MKISOFS) -quiet -V JWNIX -G .build/bios.bin -b bios.img -c boot.cat \
 		-eltorito-alt-boot -eltorito-platform efi -b efi.img -no-emul-boot -o $@ $(ISO_DIR)
-	$(PYTHON) boot/iso-mbr.py $@
+	.build/iso-mbr $@
+
+qemu: jasonwnix
+	$(QEMU) -drive if=floppy,format=raw,file=$< $(QEMUFLAGS)
 
 run: iso
-	$(QEMU) -cdrom jasonwnix.iso -boot order=d
+	$(QEMU) -cdrom jasonwnix.iso -boot order=d $(QEMUFLAGS)
 
 clean:
 	rm -rf .build

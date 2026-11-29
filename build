@@ -1,5 +1,0 @@
-#!/bin/sh
-set -eu
-cd "$(dirname "$0")"
-make jasonwnix
-exec "${QEMU:-qemu-system-x86_64}" -drive if=floppy,format=raw,file=jasonwnix "$@"
