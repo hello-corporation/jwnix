@@ -20,7 +20,32 @@ Along the way, you'll learn important lifelong lessons like:
 
 Enjoy! :)
 
-# dependencies
-- lib32-glibc
-- qemu-system-x86
-- some qemu ui, since they seem to ship separately on some distros. qemu-ui-gtk should work on linux.
+## Build and boot
+
+On x86-64 Linux, install GNU Make, GCC, GNU binutils, NASM, mtools,
+`mkisofs` from cdrtools, and Python 3. The kernel is freestanding and
+builds without a 32-bit libc.
+
+```sh
+make iso
+```
+
+`jasonwnix.iso` boots as a CD/DVD image or as a USB disk image with 64-bit
+UEFI or legacy BIOS. Write it to a USB stick in raw image mode, which
+replaces the stick's contents, and select the stick from your firmware's
+boot menu. The UEFI executable is unsigned, so boot it with Secure Boot
+disabled. UEFI video uses a 32-bit RGB or BGR GOP framebuffer of at least
+640×400 pixels.
+
+With QEMU installed, `make run` boots the ISO under SeaBIOS. `make` by
+itself builds the original-style floppy image, `jasonwnix`, and `./build`
+boots that image in QEMU. Both commands accept a QEMU binary override
+through `QEMU`.
+
+The BIOS path still runs the real-mode interrupt demos before jumping
+to the 32-bit protected-mode kernel. The linker lays out the boot sector
+and kernel in a single image. The UEFI path passes the framebuffer to
+the 64-bit build of the C kernel and exits UEFI Boot Services. Both
+paths reach “Successfully linked with C!” and use the PS/2 driver for
+keyboard echo and the function-key colors on machines with legacy
+keyboard interrupts.

@@ -1,4 +1,4 @@
-
+#include <io.h>
 /* Reinitialize the PIC controllers, giving them sensible
  * offsets rather than the defaults of 0x08 and 0x70.
  */
@@ -20,18 +20,6 @@
 #define ICW4_BUF_MASTER  0x0C       /* Buffered mode/master */
 #define ICW4_SFNM        0x10       /* Special fully nested (not) */
 
-static inline void outb(unsigned short port, unsigned char val)
-{
-    asm volatile ( "outb %0, %1" : : "a"(val), "Nd"(port) );
-}
-
-static inline unsigned char inb(unsigned short port)
-{
-    unsigned char ret;
-    asm volatile ( "inb %1, %0" : "=a"(ret) : "Nd"(port) );
-    return ret;
-}
-
 /*
  * offset1 - vector offset for master PIC
  *           vectors on the master become offset1 ... offset1 + 7
@@ -39,7 +27,7 @@ static inline unsigned char inb(unsigned short port)
  *           vectors on the slave  become offset2 ... offset2 + 7
  */
 
-void pic_remap()
+void pic_remap(void)
 {
    /* From http://wiki.osdev.org/PIC#Protected_Mode
     * In protected mode, the IRQs 0 to 7 conflict with the CPU

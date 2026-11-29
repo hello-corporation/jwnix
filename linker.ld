@@ -1,22 +1,32 @@
 ENTRY(_start)
 
-/* Hook all the various object files together into
- * one thing that runs somehow depite the insanity. */
+PHDRS
+{
+    text PT_LOAD FLAGS(5);
+    data PT_LOAD FLAGS(6);
+}
+
 SECTIONS
 {
-    /* put this stuff at 0x8000, cuz that's
-     * where the bootloader is gonna jump to. */
-	. = 0x8000;
+    .boot 0x7c00 : { *(.boot) } :text
 
-    /* code */
-	.text : { *(.text); }
+    .text 0x7e00 : {
+        *(.text.entry)
+        *(.text .text.*)
+    } :text
+    .rodata : { *(.rodata .rodata.*) } :text
+    .data : { *(.data .data.*) } :data
 
-    /* read-only data */
-	.rodata : { *(.rodata); }
+    kernel_sectors = (. - ADDR(.text) + 511) / 512;
+    ASSERT(SIZEOF(.boot) == 512, "BIOS boot sector must be 512 bytes")
+    ASSERT(_start == ADDR(.text), "BIOS kernel entry must be at the start of .text")
+    ASSERT(kernel_sectors <= 17, "BIOS kernel must fit after the boot sector on the first floppy track")
 
-	/* read-write data (initialized global stuff) */
-	.data : { *(.data); }
+    .bss (NOLOAD) : {
+        bss_start = .;
+        *(.bss .bss.* COMMON)
+        bss_end = .;
+    } :data
 
-	/* read-write data (uninitialized global stuff, and stack) */
-	.bss : { *(.bss); }
+    /DISCARD/ : { *(.comment .note.* .eh_frame*) }
 }

@@ -1,19 +1,19 @@
-#include <terminal.h>
-#include <keyboard.h>
+#include <common.h>
 
-void print_init_msg(void)
+static void print_init_msg(void)
 {
     terminal_set_fg_color(COLOR_MAGENTA);
     terminal_writestring("Successfully linked with C!\n");
     terminal_set_fg_color(COLOR_LIGHT_GREY);
 }
 
-char *videomode             = (char *)0x0449; // byte
-char *video_base_io_port    = (char *)0x0463; // word
-char *hard_drives_detected  = (char *)0x0475; // byte
-char *num_text_columns      = (char *)0x044A; // word
-char *keyboard_buffer_start = (char *)0x0480; // word
-char *keyboard_buffer_end   = (char *)0x0482; // word
+#ifdef __i386__
+const volatile u8 *videomode             = (const u8 *)0x0449;
+const volatile u16 *video_base_io_port   = (const u16 *)0x0463;
+const volatile u8 *hard_drives_detected  = (const u8 *)0x0475;
+const volatile u16 *num_text_columns     = (const u16 *)0x044a;
+const volatile u16 *keyboard_buffer_start = (const u16 *)0x0480;
+const volatile u16 *keyboard_buffer_end   = (const u16 *)0x0482;
 
 static void print_bios_data_area_info(void)
 {
@@ -51,15 +51,20 @@ static void print_bios_data_area_info(void)
     terminal_writestring("======================================\n");
     terminal_set_fg_color(COLOR_LIGHT_GREY);
 }
+#endif
 
 
 void start_kernel(void)
 {
+#ifdef __i386__
     cursor_init();
     print_init_msg();
     print_bios_data_area_info();
-
-    /* Idle loop. Stop CPU until next interrupt. */
-    while (1) asm("hlt\n");
+#else
+    terminal_writestring("JasonWnix is booting...\n");
+    terminal_set_fg_color(COLOR_GREEN);
+    terminal_writestring("JasonWnix made it to long mode.\n");
+    print_init_msg();
+#endif
 }
 

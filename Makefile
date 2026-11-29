@@ -1,99 +1,83 @@
-# Run make -pn to see the preprocessed Makefile
+.DEFAULT_GOAL := all
+.DELETE_ON_ERROR:
 
-CC 	    = gcc
-AS      = gas
-ASM     = nasm
-LD32    = ld -m elf_i386
-INCLUDE = -I include
-CFLAGS  = -m32 -ffreestanding -nostdlib -Wall -Wextra -fno-pic -fno-stack-protector $(INCLUDE)
-SYSLOAD = 0x8000
+CC = gcc
+NASM ?= nasm
+OBJCOPY ?= objcopy
+MKISOFS ?= mkisofs
+PYTHON ?= python3
+QEMU ?= qemu-system-x86_64
 
-# Make the build nice to look at
-Q		= @
-MSG		= echo -e "  (MSG)\t   "
-ASMSG	= echo -e "  (ASM)\t   "
-CCMSG	= echo -e "  (CC) \t   "
+CPPFLAGS += -Iinclude -Ikernel -Idrivers
+CFLAGS ?= -Os -Wall -Wextra
+KERNEL_CFLAGS := -std=gnu11 -ffreestanding -fno-stack-protector -mgeneral-regs-only \
+                 -fno-asynchronous-unwind-tables -fno-unwind-tables
+BIOS_CFLAGS := -m32 -fno-pic -fno-pie
+EFI_CFLAGS := -m64 -fpie -mno-red-zone -fshort-wchar
 
-TARGET_ARCH	=
-CPPFLAGS 	=
-MAKEFLAGS  += --no-print-directory --warn-undefined-variables
+include kernel/Makefile drivers/Makefile
 
-# Note: entry32.asm has to be first, or else we need a linker script.
-#
-# Update: We have a linker script! I tried the first thing I could
-# think of in a linker script and it magically worked somehow, with
-# zero retries. I don't know if that's ever happened before for
-# anything at this level. So we now use a linker script for the
-# kernel, compile the bootloader and the kernel separately,
-# fucking *cat them together* (lol), and then just execute the
-# thing and it works because we hooked up the addresses right
-# and we still haven't set up virtual memory yet so everything
-# makes sense. Hallelujah!
-obj :=
+BIOS_OBJECTS := $(addprefix .build/bios/,boot/boot.o kernel/entry32.o $(obj))
+EFI_OBJECTS := $(addprefix .build/efi/,boot/efi.o boot/entry64.o kernel/framebuffer.o $(obj))
+ISO_DIR := .build/iso
 
+.PHONY: all iso run clean
+all: jasonwnix
+iso: jasonwnix.iso
 
-# include the description for each module
-MODULES := 	kernel drivers
-INCLUDE += 	$(patsubst %,-I %,$(MODULES))
-include		$(patsubst %,%/Makefile,$(MODULES))
+.build/bios/%.o: %.c Makefile
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(KERNEL_CFLAGS) $(BIOS_CFLAGS) -MMD -MP -c $< -o $@
 
-# Names of the targets we'll define later, to build each subdirectory
-BUILDMODULES   = $(MODULES:%=build-%)
+.build/efi/%.o: %.c Makefile
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(KERNEL_CFLAGS) $(EFI_CFLAGS) -MMD -MP -c $< -o $@
 
+.build/bios/%.o: %.asm
+	@mkdir -p $(@D)
+	$(NASM) -f elf32 -MD $(@:.o=.d) -o $@ $<
 
-%.o: %.c
-	$(Q)$(CCMSG)"$<"
-	$(Q)$(CC) -c -o $@ $< $(CFLAGS)
+.build/efi/%.o: %.asm
+	@mkdir -p $(@D)
+	$(NASM) -f elf64 -MD $(@:.o=.d) -o $@ $<
 
-%.o: %.asm
-	$(Q)$(ASMSG)"$<"
-	$(Q)$(ASM) -f elf32 -o $@ $<
+.build/bios.elf: linker.ld $(BIOS_OBJECTS)
+	$(LD) -m elf_i386 -z noexecstack -T $< -o $@ $(BIOS_OBJECTS)
 
-all: syntax-examples bootloader jasonwnix
+.build/bios.bin: .build/bios.elf
+	$(OBJCOPY) -O binary $< $@
 
-syntax-examples:
-	$(Q)$(MSG)"Starting build in target $@. Get ready bitches!"
-	$(Q)$(MSG)"INCLUDE = $(INCLUDE)"
-	$(Q)$(MSG)"MODULES = "$(MODULES)
-	$(Q)$(MSG)"BUILDMODULES = "$(patsubst %,build-%,$(MODULES))
-	$(Q)$(MSG)$(filter drivers/%,$(obj))
-	$(Q)$(MSG)$(foreach o,$(filter kernel/%,$(obj)),$$(basename $o))
+jasonwnix: .build/bios.bin
+	cp $< $@
+	truncate -s 1440K $@
 
-bootloader:
-	$(Q)$(ASMSG)boot/boot.asm
-	$(Q)$(ASM) -f bin -o boot/boot.{bin,asm}
+.build/efi.elf: boot/efi.ld $(EFI_OBJECTS)
+	$(LD) -m elf_x86_64 -pie --no-dynamic-linker -z noexecstack -z text -T $< -o $@ $(EFI_OBJECTS)
 
-jasonwnix: $(BUILDMODULES)
-	$(Q)$(MSG)obj = $(obj)
-	$(Q)$(MSG)"Linking object files"
-	$(Q)$(LD32) -T linker.ld --oformat=binary -o kernel.bin $(obj)
-	$(Q)$(MSG)"Making bootable image"
-	$(Q)cat boot/boot.bin kernel.bin > jasonwnix
+.build/BOOTX64.EFI: .build/efi.elf
+	$(OBJCOPY) -O pei-x86-64 --subsystem efi-app --strip-all \
+		-j .text -j .rodata -j .data -j .bss -j .reloc $< $@
 
+$(ISO_DIR)/bios.img: jasonwnix
+	@mkdir -p $(@D)
+	cp $< $@
 
-# Here's where all the magic lives
-# Each call to this with some argument "stuff" defines a target called 
-# build-stuff whose dependencies are the set of all object files
-# in $(obj) that start with stuff/. It may turn out that this fails when
-# the .c filename itself contains the module name. If so, try this:
-# build-$(1): $(shell echo $(obj) | grep -Eo $(1)"/[^ ]*")
-define target-factory
-build-$(1): $(filter $(1)/%,  $(obj))
-	$(Q)$(MSG)"In target build-$(1)"
-endef
+$(ISO_DIR)/efi.img: .build/BOOTX64.EFI
+	@mkdir -p $(@D)
+	mformat -C -f 1440 -i $@ ::
+	mmd -i $@ ::/EFI ::/EFI/BOOT
+	mcopy -i $@ $< ::/EFI/BOOT/
 
-# Like a boss!
-# ============
-$(foreach mod, $(MODULES), $(eval $(call target-factory,$(mod))))
+jasonwnix.iso: .build/bios.bin $(ISO_DIR)/bios.img $(ISO_DIR)/efi.img boot/iso-mbr.py
+	$(MKISOFS) -quiet -V JWNIX -G .build/bios.bin -b bios.img -c boot.cat \
+		-eltorito-alt-boot -eltorito-platform efi -b efi.img -no-emul-boot -o $@ $(ISO_DIR)
+	$(PYTHON) boot/iso-mbr.py $@
 
-# The less dynamic way
-# $(eval $(call target-factory,kernel))
-# $(eval $(call target-factory,drivers))
+run: iso
+	$(QEMU) -cdrom jasonwnix.iso -boot order=d
 
 clean:
-	$(Q)$(MSG)"Cleaning source tree"
-	$(Q)find -type f -regextype egrep -regex \
-		'.*\.(bin|o)' -exec rm '{}' ';'
+	rm -rf .build
+	rm -f jasonwnix jasonwnix.iso
 
-.PHONY: subdirs $(MODULES)
-.PHONY: all clean
+-include $(BIOS_OBJECTS:.o=.d) $(EFI_OBJECTS:.o=.d)

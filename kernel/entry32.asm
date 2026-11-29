@@ -1,8 +1,6 @@
 ; This is the entry point to the kernel.
-; The bootloader uses BIOS calls to load the kernel image (not including
-; itself) from disk into memory. This file is loaded starting at 0x10000.
-; The bootloader then executes a far jump to 0x1000:0x0000, which jumps
-; into this file's code.
+; The BIOS boot sector loads the kernel at 0x7e00 and uses a far jump
+; with the protected-mode code selector to reach this entry point.
 
 ; Note: Despite having a GNU assembler name, this macro
 ; still obeys the Intel sytax <cmd> <dst> <src> convention.
@@ -14,7 +12,7 @@
     pop  ax
 %endmacro
 
-section .text
+section .text.entry progbits alloc exec nowrite align=16
 ; ====================== ;
 ; !!! PROTECTED MODE !!! ;
 ; ====================== ;
@@ -22,6 +20,7 @@ section .text
 USE32
 extern start_kernel
 extern pic_remap
+extern bss_start, bss_end
 global _start
 _start:
 protectedmode:
@@ -90,6 +89,13 @@ protectedmode:
     mov ss, eax
     mov esp, 0x7c00             ; Set a known free location for the stack
 
+    cld
+    xor eax, eax
+    mov edi, bss_start
+    mov ecx, bss_end
+    sub ecx, edi
+    rep stosb
+
 
     mov     ax,  0x0200         ; ah determines the fg and bg color
     mov     esi, initmsg        ; the message to print
@@ -149,11 +155,8 @@ protectedmode:
     mov esi, int_handler_kbd
     call load_idt_entry
 
-    ; Go!
-    sti
-
     call start_kernel
-
+    sti
 
 halt:
     hlt
@@ -190,15 +193,16 @@ int_handler_timer:
 
 extern terminal_handle_keyboard_input
 int_handler_kbd:
-    cli
     pusha
 
+    cld
+    mov ebx, esp
+    and esp, -16
     call terminal_handle_keyboard_input
-    ; outb    0x61, 0x61    ; Doesn't seem to be necessary.
+    mov esp, ebx
     outb    0x20, 0x20      ; acknowledge interrupt to the master PIC
 
     popa
-    sti
     iret
 
 

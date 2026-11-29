@@ -8,11 +8,9 @@ fill_interrupt_vector_table:
     ret
 
 test_real_mode_interrupts:
-    sti             ; Tell cpu to accept interrupts from peripherals
     int 0x69        ; Test interrupt 0x69 (software interrupt)
-    int 0x09        ; Generate a keyboard interrupt (real ones work too)
+    int 0x09        ; Exercise the keyboard vector with a software interrupt
     ud2             ; Generate an invalid opcode (hardware interrupt)
-    cli             ; No hardware interrupts. Soft & NMI ones still work
     ret
 
 

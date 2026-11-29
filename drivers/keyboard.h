@@ -45,6 +45,8 @@ struct keyboard {
     unsigned char   last_key;
 };
 
+extern struct keyboard kbd;
+
 /* 
 Unhandled scancodes. (Remember them anyway)
 0x3a: capslock

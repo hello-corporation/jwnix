@@ -3,3 +3,5 @@
 *.bin
 jasonwnix
 /tags
+/.build/
+/jwnix.tar.gz

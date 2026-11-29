@@ -15,7 +15,7 @@
 align 16
 GDTR32:                         ; global descriptor table
 dw gdt32end - gdt32beg - 1      ; limit of GDT (size minus one)
-dq gdt32beg                     ; linear address of GDT
+dd gdt32beg                     ; linear address of GDT
 
 
 ; The global descriptor table itself
