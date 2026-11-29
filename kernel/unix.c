@@ -474,7 +474,7 @@ void unix_init(void *code)
         current->fd[fd] = &tty;
     bin = lookup("/bin", true, true);
     mkdir("/tmp");
-    command("/bin/sh", sh);
+    command("/bin/sh", sh_main);
     command("/bin/ls", ls);
     command("/bin/cat", cat);
     command("/bin/rm", rm);

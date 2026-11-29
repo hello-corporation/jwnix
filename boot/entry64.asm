@@ -31,6 +31,15 @@ switch_stack:
     ret
 
 int80:
+    ; Preserve the interrupted program's registers except for the result.
+    push r11
+    push r10
+    push r9
+    push r8
+    push rdi
+    push rsi
+    push rdx
+    push rcx
     push rbx
     mov rbx, rsp
     and rsp, -16
@@ -42,6 +51,14 @@ int80:
     call system_call
     mov rsp, rbx
     pop rbx
+    pop rcx
+    pop rdx
+    pop rsi
+    pop rdi
+    pop r8
+    pop r9
+    pop r10
+    pop r11
     iretq
 
 trap:

@@ -24,6 +24,7 @@ Enjoy! :)
 
 On x86-64 Linux, install GNU Make, GCC, GNU binutils, NASM, and QEMU.
 The ISO also needs mtools and `mkisofs` from cdrtools.
+Set `MKISOFS` to the executable path if it lives outside `PATH`.
 
 ```sh
 make qemu   # build and boot the floppy
@@ -51,13 +52,13 @@ ls
 rm letter
 ```
 
-Run `sh file` to read commands from a file. Use Ctrl-D to finish typing into
-`cat` or leave a nested `sh`. Pipelines also accept `^` and take input
-redirection on the first command and output redirection on the last.
+Run `sh file` to read a script or `sh -c 'echo hello | cat'` to run a command.
+Use Ctrl-D to finish typing into `cat` or leave a nested `sh`. Commands may
+use `<`, `>`, or `>>` anywhere in a pipeline. Both `|` and `^` make a pipe.
 
-The shell is a Thompson-style reimplementation. The prompt, `/bin` lookup,
-and redirection follow Ritchie's early Unix descriptions. The infix pipe
-syntax follows the Fifth Edition `sh(I)` manual.
+The shell adapts the early Toybox command loop and parser to jwnix's task
+and file tables, with the `@` prompt and `/bin` lookup of early Unix.
+[Toybox source](https://github.com/landley/toybox/blob/39678e981ab1328ea2c47705623c50dad23369b7/toys/pending/sh.c)
 
 ## Make an `a.out`
 
@@ -97,7 +98,8 @@ An executable starts with `JWNX` followed by position-independent x86-64
 code. Entry and return follow the System V AMD64 calling convention.
 `int 0x80` takes the call number in `eax` and arguments in `rdi`, `rsi`,
 and `rdx`. Calls 0 and 1 read and write using a descriptor, a buffer, and a
-byte count. Call 60 exits with a status. Results are in `rax`.
+byte count. Call 60 exits with a status. `int 0x80` returns in `rax` and
+preserves the other general-purpose registers.
 
 The file table and blocking ring-buffer pipes take after Linux 0.01. Eight
 tasks share one address space and switch stacks when they wait. Files are

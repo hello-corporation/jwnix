@@ -29,7 +29,7 @@ int wait(int pid);
 
 int print(int fd, const char *s);
 int error(const char *name, const char *message);
-int sh(int argc, char **argv);
+int sh_main(int argc, char **argv);
 int ls(int argc, char **argv);
 int cat(int argc, char **argv);
 int rm(int argc, char **argv);

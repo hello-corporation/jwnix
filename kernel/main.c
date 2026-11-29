@@ -50,5 +50,5 @@ _Noreturn void start_kernel(void *programs, bool graphics)
     terminal_writestring("jwnix\n");
     char *argv[] = { "sh", 0 };
     for (;;)
-        sh(1, argv);
+        sh_main(1, argv);
 }

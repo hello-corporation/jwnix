@@ -18,7 +18,6 @@ OBJECTS := $(addprefix .build/,boot/entry64.o drivers/keyboard.o kernel/main.o \
            usr/sh.o usr/cmd.o usr/code.o usr/as.o usr/cc.o)
 BIOS_OBJECTS := .build/boot/boot.o .build/boot/bios.o $(OBJECTS)
 EFI_OBJECTS := .build/boot/efi.o $(OBJECTS)
-ISO_DIR := .build/iso
 
 .PHONY: all iso qemu run clean
 all: jasonwnix
@@ -49,12 +48,7 @@ jasonwnix: .build/bios.bin
 	$(OBJCOPY) -O pei-x86-64 --subsystem efi-app --strip-all \
 		-j .text -j .rodata -j .data -j .bss -j .reloc $< $@
 
-$(ISO_DIR)/bios.img: jasonwnix
-	@mkdir -p $(@D)
-	cp $< $@
-
-$(ISO_DIR)/efi.img: .build/BOOTX64.EFI
-	@mkdir -p $(@D)
+.build/efi.img: .build/BOOTX64.EFI
 	mformat -C -f 1440 -i $@ ::
 	mmd -i $@ ::/EFI ::/EFI/BOOT
 	mcopy -i $@ $< ::/EFI/BOOT/
@@ -63,13 +57,14 @@ $(ISO_DIR)/efi.img: .build/BOOTX64.EFI
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $< -o $@
 
-jasonwnix.iso: .build/bios.bin $(ISO_DIR)/bios.img $(ISO_DIR)/efi.img .build/iso-mbr
+jasonwnix.iso: jasonwnix .build/efi.img .build/iso-mbr
 	$(MKISOFS) -quiet -V JWNIX -G .build/bios.bin -b bios.img -c boot.cat \
-		-eltorito-alt-boot -eltorito-platform efi -b efi.img -no-emul-boot -o $@ $(ISO_DIR)
+		-eltorito-alt-boot -eltorito-platform efi -b efi.img -no-emul-boot \
+		-o $@ -graft-points bios.img=$< efi.img=.build/efi.img
 	.build/iso-mbr $@
 
 qemu: jasonwnix
-	$(QEMU) -drive if=floppy,format=raw,file=$< $(QEMUFLAGS)
+	$(QEMU) -drive if=floppy,format=raw,file=$< -boot order=a $(QEMUFLAGS)
 
 run: iso
 	$(QEMU) -cdrom jasonwnix.iso -boot order=d $(QEMUFLAGS)
