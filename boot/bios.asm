@@ -55,7 +55,6 @@ long_mode:
     mov esp, 0x7c00
     mov edi, bios_programs
     xor esi, esi            ; VGA text
-    mov edx, 1              ; PS/2 keyboard
     call start_kernel
 
 align 8

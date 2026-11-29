@@ -44,11 +44,11 @@ void framebuffer_scroll(void)
 {
     u32 height = FONT_HEIGHT * screen.scale;
     u32 width = VGA_WIDTH * FONT_WIDTH * screen.scale;
+    size_t offset = (size_t)height * screen.stride;
     for (u32 y = 0; y < VGA_HEIGHT * height; y++) {
         volatile u32 *line = screen.pixels + (size_t)y * screen.stride;
-        volatile u32 *next = line + (size_t)height * screen.stride;
         for (u32 x = 0; x < width; x++)
-            line[x] = y < (VGA_HEIGHT - 1) * height ? next[x] : 0;
+            line[x] = y < (VGA_HEIGHT - 1) * height ? line[offset + x] : 0;
     }
 }
 

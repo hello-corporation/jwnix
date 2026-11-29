@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <stdint.h>
 #include <string.h>
 
 #define BLOCK 2048
@@ -28,11 +29,17 @@ int main(int argc, char **argv)
         goto error;
 
     unsigned sectors = le(block + 102, 2);
-    unsigned start = le(block + 104, 4) * 4;
-    if (!start || !sectors || fseek(iso, 0, SEEK_END) ||
-        ftell(iso) < ((long)start + sectors) * 512)
+    unsigned lba = le(block + 104, 4);
+    if (!lba || lba > UINT32_MAX / 4 || !sectors || fseek(iso, 0, SEEK_END) ||
+        ftell(iso) < (long)lba * BLOCK + (long)sectors * 512)
         goto error;
 
+    static const unsigned char empty_mbr[66] = { [64] = 0x55, [65] = 0xaa };
+    if (fseek(iso, 446, SEEK_SET) || fread(block, 1, 66, iso) != 66 ||
+        memcmp(block, empty_mbr, sizeof empty_mbr))
+        goto error;
+
+    unsigned start = lba * 4;
     unsigned char part[16] = {0, 0xfe, 0xff, 0xff, 0xef, 0xfe, 0xff, 0xff};
     for (int i = 0; i < 4; i++) {
         part[8 + i] = start >> (8 * i);

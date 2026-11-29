@@ -9,7 +9,6 @@ efi_enter_kernel:
     cli
     cld
     lea rsp, [stack_top]
-    mov edx, esi            ; PS/2 keyboard
     mov esi, 1              ; GOP framebuffer
     call start_kernel
 

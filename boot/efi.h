@@ -51,11 +51,6 @@ struct efi_text_output {
     efi_status (EFIAPI *output_string)(struct efi_text_output *, const u16 *);
 };
 
-struct efi_config_table {
-    struct efi_guid guid;
-    void *table;
-};
-
 struct efi_system_table {
     struct efi_header header;
     u16 *firmware_vendor;
@@ -68,8 +63,6 @@ struct efi_system_table {
     struct efi_text_output *standard_error;
     void *runtime_services;
     struct efi_boot_services *boot_services;
-    size_t table_count;
-    struct efi_config_table *tables;
 };
 
 enum efi_pixel_format {

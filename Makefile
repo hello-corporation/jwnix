@@ -15,7 +15,7 @@ KERNEL_CFLAGS := -std=gnu11 -m64 -ffreestanding -fpie -mno-red-zone -fshort-wcha
 
 OBJECTS := $(addprefix .build/,boot/entry64.o drivers/keyboard.o kernel/main.o \
            kernel/terminal.o kernel/framebuffer.o kernel/stdlib.o kernel/unix.o \
-           usr/sh.o usr/cmd.o usr/as.o usr/cc.o)
+           usr/sh.o usr/cmd.o usr/code.o usr/as.o usr/cc.o)
 BIOS_OBJECTS := .build/boot/boot.o .build/boot/bios.o $(OBJECTS)
 EFI_OBJECTS := .build/boot/efi.o $(OBJECTS)
 ISO_DIR := .build/iso

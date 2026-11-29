@@ -7,13 +7,12 @@
 #define TEXT 0x0700
 
 static volatile u16 *const vga = (volatile u16 *)0xb8000;
-static bool graphics, ps2, serial;
+static bool graphics, serial;
 static unsigned row, col;
 
-void terminal_init(bool use_graphics, bool ps2_keyboard)
+void terminal_init(bool use_graphics)
 {
     graphics = use_graphics;
-    ps2 = ps2_keyboard;
     serial = inb(COM1 + 5) != 0xff;
     if (serial) {
         outb(COM1 + 1, 0);
@@ -48,6 +47,12 @@ static void screen_put(u8 c)
 
 void terminal_putchar(u8 c)
 {
+    if (c == '\t') {
+        do {
+            terminal_putchar(' ');
+        } while (col % 8);
+        return;
+    }
     if (serial) {
         if (c == '\n')
             serial_put('\r');
@@ -71,11 +76,6 @@ void terminal_putchar(u8 c)
             col--;
             screen_put(' ');
         }
-    } else if (c == '\t') {
-        do {
-            terminal_putchar(' ');
-        } while (col % 8);
-        return;
     } else if (c >= ' ') {
         screen_put(c);
         if (++col == VGA_WIDTH) {
@@ -113,5 +113,5 @@ int terminal_getchar(void)
 {
     if (serial && (inb(COM1 + 5) & 1))
         return inb(COM1);
-    return ps2 ? keyboard_getchar() : 0;
+    return keyboard_getchar();
 }

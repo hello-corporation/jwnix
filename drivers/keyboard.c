@@ -28,7 +28,7 @@ int keyboard_getchar(void)
     static u8 shifts;
     static bool ctrl, extended;
     u8 status = inb(0x64);
-    if (!(status & 1))
+    if (status == 0xff || !(status & 1))
         return 0;
     u8 scan = inb(0x60);
     if (status & 0xe0)

@@ -42,9 +42,9 @@ _Noreturn void kernel_trap(void)
         asm volatile("hlt");
 }
 
-_Noreturn void start_kernel(void *programs, bool graphics, bool ps2)
+_Noreturn void start_kernel(void *programs, bool graphics)
 {
-    terminal_init(graphics, ps2);
+    terminal_init(graphics);
     interrupts_init();
     unix_init(programs);
     terminal_writestring("jwnix\n");

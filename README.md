@@ -22,30 +22,83 @@ Enjoy! :)
 
 ## Build and boot
 
-On x86-64 Linux, install GNU Make, GCC, GNU binutils, NASM, mtools,
-`mkisofs` from cdrtools, and Python 3. The kernel is freestanding and
-builds without a 32-bit libc.
+On x86-64 Linux, install GNU Make, GCC, GNU binutils, NASM, and QEMU.
+The ISO also needs mtools and `mkisofs` from cdrtools.
 
 ```sh
-make iso
+make qemu   # build and boot the floppy
+make iso    # build jasonwnix.iso
+make run    # boot the ISO in QEMU
 ```
 
-`jasonwnix.iso` boots as a CD/DVD image or as a USB disk image with 64-bit
-UEFI or legacy BIOS. Write it to a USB stick in raw image mode, which
-replaces the stick's contents, and select the stick from your firmware's
-boot menu. The UEFI executable is unsigned, so boot it with Secure Boot
-disabled. UEFI video uses a 32-bit RGB or BGR GOP framebuffer of at least
-640×400 pixels.
+`make` builds the `jasonwnix` floppy image. `QEMU` selects the emulator and
+`QEMUFLAGS` passes it extra arguments. For a terminal session, use
+`make qemu QEMUFLAGS=-nographic` and press Ctrl-A then X to leave QEMU.
 
-With QEMU installed, `make run` boots the ISO under SeaBIOS. `make` by
-itself builds the original-style floppy image, `jasonwnix`, and `./build`
-boots that image in QEMU. Both commands accept a QEMU binary override
-through `QEMU`.
+`jasonwnix.iso` boots from CD/DVD or a USB stick written in raw image mode.
+Both BIOS and 64-bit UEFI start the same kernel. UEFI needs Secure Boot
+disabled and a 32-bit RGB or BGR GOP framebuffer of at least 640×400.
+The console accepts a PS/2 keyboard or COM1 at 115200 baud.
 
-The BIOS path still runs the real-mode interrupt demos before jumping
-to the 32-bit protected-mode kernel. The linker lays out the boot sector
-and kernel in a single image. The UEFI path passes the framebuffer to
-the 64-bit build of the C kernel and exits UEFI Boot Services. Both
-paths reach “Successfully linked with C!” and use the PS/2 driver for
-keyboard echo and the function-key colors on machines with legacy
-keyboard interrupts.
+## At the `@` prompt
+
+```sh
+cd /tmp
+echo hello > letter
+echo again >> letter
+cat < letter | cat
+ls
+rm letter
+```
+
+Run `sh file` to read commands from a file. Use Ctrl-D to finish typing into
+`cat` or leave a nested `sh`. Pipelines also accept `^` and take input
+redirection on the first command and output redirection on the last.
+
+The shell is a Thompson-style reimplementation. The prompt, `/bin` lookup,
+and redirection follow Ritchie's early Unix descriptions. The infix pipe
+syntax follows the Fifth Edition `sh(I)` manual.
+
+## Make an `a.out`
+
+```sh
+echo 'int main() { puts("hello from C"); return 0; }' > hello.c
+cc hello.c
+./a.out
+```
+
+`cc` accepts one `int main` with local integers, assignments, `+`, `-`, `*`,
+parentheses, `return`, `puts` with string literals, and `putchar`.
+
+Enter `cat > hello.s`, type these lines, then press Ctrl-D on an empty line.
+
+```asm
+mov eax, 1
+mov edi, 1
+lea rsi, message
+mov edx, 14
+int 0x80
+xor eax, eax
+ret
+message: db "hello from as\n"
+```
+
+```sh
+as -o hello hello.s
+./hello | cat
+```
+
+`as` understands labels, `db`, the eight original registers in their 32-bit
+and 64-bit forms, `mov`, `lea reg, label`, `add`, `sub`, `xor`, `cmp`,
+`push`, `pop`, `jmp`, `jz`, `jnz`, `call`, `int`, `ret`, and `nop`.
+Both tools accept `-o file` and use `-` to read source from standard input.
+
+An executable starts with `JWNX` followed by position-independent x86-64
+code. Entry and return follow the System V AMD64 calling convention.
+`int 0x80` takes the call number in `eax` and arguments in `rdi`, `rsi`,
+and `rdx`. Calls 0 and 1 read and write using a descriptor, a buffer, and a
+byte count. Call 60 exits with a status. Results are in `rax`.
+
+The file table and blocking ring-buffer pipes take after Linux 0.01. Eight
+tasks share one address space and switch stacks when they wait. Files are
+limited to 8 KiB each and live in RAM until reboot.
