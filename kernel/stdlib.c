@@ -9,6 +9,22 @@ void *memcpy(void *dst, const void *src, size_t count)
     return dst;
 }
 
+void *memmove(void *dst, const void *src, size_t count)
+{
+    u8 *out = dst;
+    const u8 *in = src;
+    if ((u64)out <= (u64)in) {
+        while (count--)
+            *out++ = *in++;
+    } else {
+        while (count) {
+            count--;
+            out[count] = in[count];
+        }
+    }
+    return dst;
+}
+
 int memcmp(const void *a, const void *b, size_t count)
 {
     const u8 *p = a, *q = b;

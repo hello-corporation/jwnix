@@ -38,7 +38,7 @@ static bool operator_char(int c)
     return c == '\n' || c == ';' || c == '<' || c == '>' || c == '|' || c == '^';
 }
 
-static int parse_word(const char **line, char **text)
+static int parse_word(const char **line, char **text, int *open_quote)
 {
     const char *end = *line;
     while (blank(*end))
@@ -88,6 +88,10 @@ static int parse_word(const char **line, char **text)
     }
     *(*text)++ = 0;
     *line = end;
+    if (open_quote) {
+        *open_quote = quote;
+        return WORD;
+    }
     return quote ? BAD : WORD;
 }
 
@@ -99,13 +103,13 @@ static int parse_pipeline(const char **line, struct command *commands, char *tex
         int token;
         for (;;) {
             char *arg = text;
-            token = parse_word(line, &text);
+            token = parse_word(line, &text, 0);
             if (token == WORD) {
                 if (cmd->argc == ARGS)
                     return -1;
                 cmd->argv[cmd->argc++] = arg;
             } else if (token == '<' || token == '>' || token == APPEND) {
-                if (parse_word(line, &text) != WORD)
+                if (parse_word(line, &text, 0) != WORD)
                     return -1;
                 if (token == '<') {
                     cmd->in = arg;
@@ -204,6 +208,196 @@ static int handle(const char *line)
     return status;
 }
 
+static bool next_match(int fd, struct dirent *entry, const char *prefix, size_t len, bool dirs)
+{
+    while (readdir(fd, entry) > 0) {
+        if (dirs && entry->type != T_DIRECTORY)
+            continue;
+        if (entry->name[0] == '.' && *prefix != '.')
+            continue;
+        if (strlen(entry->name) >= len && !memcmp(entry->name, prefix, len))
+            return true;
+    }
+    return false;
+}
+
+static int append_completion(int tty, char *line, int len, const char *suffix, int quote, int type)
+{
+    char escaped[4 * NAME_BYTES + 2];
+    char *out = escaped;
+    for (; *suffix; suffix++) {
+        char c = *suffix;
+        if (quote == '\'' && c == '\'') {
+            *out++ = '\'';
+            *out++ = '\\';
+            *out++ = '\'';
+        } else if ((quote == '"' && (c == '"' || c == '\\')) ||
+                   (!quote && (blank(c) || operator_char(c) || c == '\'' ||
+                               c == '"' || c == '\\' || c == '#'))) {
+            *out++ = '\\';
+        }
+        *out++ = c;
+    }
+    if (type == T_DIRECTORY) {
+        *out++ = '/';
+    } else if (type) {
+        if (quote)
+            *out++ = quote;
+        *out++ = ' ';
+    }
+    int n = out - escaped;
+    if (n <= LINE_BYTES - 1 - len) {
+        memcpy(line + len, escaped, n);
+        len += n;
+        line[len] = 0;
+        write(tty, escaped, n);
+    }
+    return len;
+}
+
+static int complete(int tty, char *line, int len)
+{
+    char prefix[LINE_BYTES], path[LINE_BYTES];
+    const char *next = line;
+    bool command = true, redirect = false, dirs = false;
+    int quote = 0;
+    for (;;) {
+        while (blank(*next))
+            next++;
+        if (!*next) {
+            prefix[0] = 0;
+            break;
+        }
+        if (*next == '#')
+            return len;
+        char *out = prefix;
+        int token = parse_word(&next, &out, &quote);
+        if (token == BAD)
+            return len;
+        if (token == WORD && !*next)
+            break;
+        quote = 0;
+        if (token == WORD) {
+            if (redirect) {
+                redirect = false;
+            } else if (command) {
+                dirs = !strcmp(prefix, "cd") || !strcmp(prefix, "chdir");
+                command = false;
+            }
+        } else if (token == '<' || token == '>' || token == APPEND) {
+            redirect = true;
+        } else {
+            command = true;
+            redirect = dirs = false;
+        }
+    }
+
+    char *base = prefix;
+    for (char *p = prefix; *p; p++)
+        if (*p == '/')
+            base = p + 1;
+    size_t n = strlen(base);
+    if (n >= NAME_BYTES)
+        return len;
+    bool search_bin = command && !redirect && base == prefix;
+    const char *dir = search_bin ? "/bin" : ".";
+    if (base != prefix) {
+        memcpy(path, prefix, base - prefix);
+        path[base - prefix] = 0;
+        dir = path;
+    }
+    dirs = dirs && !redirect;
+
+    struct dirent entry;
+    int fd = open(dir, O_READ);
+    bool found = next_match(fd, &entry, base, n, dirs);
+    if (!found && search_bin) {
+        close(fd);
+        dir = ".";
+        fd = open(dir, O_READ);
+        found = next_match(fd, &entry, base, n, dirs);
+    }
+
+    char common[NAME_BYTES];
+    int count = 0, type = 0;
+    for (; found; found = next_match(fd, &entry, base, n, dirs)) {
+        if (!count) {
+            memcpy(common, entry.name, strlen(entry.name) + 1);
+            type = entry.type;
+        } else {
+            size_t i = n;
+            while (common[i] && common[i] == entry.name[i])
+                i++;
+            common[i] = 0;
+        }
+        count++;
+    }
+    close(fd);
+    if (!count)
+        return len;
+    if (count == 1 || common[n])
+        return append_completion(tty, line, len, common + n, quote, count == 1 ? type : 0);
+
+    fd = open(dir, O_READ);
+    print(tty, "\n");
+    while (next_match(fd, &entry, base, n, dirs)) {
+        print(tty, entry.name);
+        print(tty, entry.type == T_DIRECTORY ? "/  " : "  ");
+    }
+    close(fd);
+    print(tty, "\n@ ");
+    print(tty, line);
+    return len;
+}
+
+static int interactive_line(int fd, char *line, bool *eof)
+{
+    int len = 0;
+    line[0] = 0;
+    for (;;) {
+        int c = ioctl(fd, TTY_KEY, 0);
+        if (c < 0)
+            return -1;
+        if (c == 4) {
+            print(fd, "\n");
+            *eof = true;
+            return len;
+        }
+        if (c == 3) {
+            print(fd, "^C\n");
+            return 0;
+        }
+        if (c == '\r' || c == '\n') {
+            print(fd, "\n");
+            return len;
+        }
+        if (c == '\b' || c == 127 || c == 21) {
+            int end = c == 21 ? 0 : len > 0 ? len - 1 : 0;
+            while (len > end) {
+                line[--len] = 0;
+                print(fd, "\b");
+            }
+        } else if (c == '\t') {
+            len = complete(fd, line, len);
+        } else if (c >= ' ' && c <= '~' && len < LINE_BYTES - 1) {
+            line[len++] = c;
+            line[len] = 0;
+            write(fd, line + len - 1, 1);
+        }
+    }
+}
+
+static int script_line(int fd, char *line, bool *eof)
+{
+    int len = 0, n;
+    char c;
+    while ((n = read(fd, &c, 1)) == 1 && c != '\n')
+        if (len < LINE_BYTES)
+            line[len++] = c;
+    *eof = n == 0;
+    return n < 0 ? n : len;
+}
+
 int sh_main(int argc, char **argv)
 {
     char line[LINE_BYTES];
@@ -222,24 +416,20 @@ int sh_main(int argc, char **argv)
     int status = 0;
     for (;;) {
         if (prompt)
-            print(2, "@ ");
-        size_t len = 0;
-        int n;
-        char c;
-        while ((n = read(fd, &c, 1)) == 1 && c != '\n')
-            if (len < sizeof line)
-                line[len++] = c;
-        if (len == sizeof line)
+            print(fd, "@ ");
+        bool eof = false;
+        int len = prompt ? interactive_line(fd, line, &eof) : script_line(fd, line, &eof);
+        if (len < 0)
+            status = error("sh", "read failed");
+        else if (len == LINE_BYTES)
             status = error("sh", "line too long");
         else if (len) {
             line[len] = 0;
             status = handle(line);
         }
-        if (n <= 0) {
-            if (prompt)
-                print(2, "\n");
-            if (n < 0)
-                status = error("sh", "read failed");
+        if (eof || len < 0) {
+            if (prompt && len < 0)
+                print(fd, "\n");
             break;
         }
     }

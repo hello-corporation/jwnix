@@ -14,8 +14,8 @@ KERNEL_CFLAGS := -std=gnu11 -m64 -ffreestanding -fpie -mno-red-zone -fshort-wcha
                  -mgeneral-regs-only -fno-stack-protector -fno-asynchronous-unwind-tables
 
 OBJECTS := $(addprefix .build/,boot/entry64.o drivers/keyboard.o kernel/main.o \
-           kernel/terminal.o kernel/framebuffer.o kernel/stdlib.o kernel/unix.o \
-           usr/sh.o usr/cmd.o usr/code.o usr/as.o usr/cc.o)
+           kernel/terminal.o kernel/framebuffer.o kernel/stdlib.o kernel/unix.o kernel/etc.o \
+           usr/sh.o usr/cmd.o usr/vi.o usr/code.o usr/as.o usr/cc.o)
 BIOS_OBJECTS := .build/boot/boot.o .build/boot/bios.o $(OBJECTS)
 EFI_OBJECTS := .build/boot/efi.o $(OBJECTS)
 
@@ -30,6 +30,8 @@ iso: jasonwnix.iso
 .build/%.o: %.asm
 	@mkdir -p $(@D)
 	$(NASM) -f elf64 -MD $(@:.o=.d) -o $@ $<
+
+.build/kernel/etc.o: etc/hostname etc/motd
 
 .build/bios.elf: linker.ld $(BIOS_OBJECTS)
 	$(LD) -m elf_x86_64 -z noexecstack -T $< -o $@ $(BIOS_OBJECTS)

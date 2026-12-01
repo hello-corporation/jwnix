@@ -1,5 +1,6 @@
 #include <io.h>
 #include <keyboard.h>
+#include <syscall.h>
 
 static const u8 lower[] = {
     0,  27, '1',  '2',  '3', '4', '5', '6',
@@ -44,7 +45,15 @@ int keyboard_getchar(void)
         ctrl = down;
     if (extended) {
         extended = false;
-        return 0;
+        if (!down)
+            return 0;
+        switch (key) {
+        case 0x48: return KEY_UP;
+        case 0x50: return KEY_DOWN;
+        case 0x4b: return KEY_LEFT;
+        case 0x4d: return KEY_RIGHT;
+        default: return 0;
+        }
     }
     if (key == 0x2a || key == 0x36) {
         u8 bit = key == 0x2a ? 1 : 2;
@@ -53,6 +62,6 @@ int keyboard_getchar(void)
     if (!down || key >= sizeof lower)
         return 0;
     if (ctrl)
-        return lower[key] == 'd' ? 4 : 0;
+        return lower[key] >= 'a' && lower[key] <= 'z' ? lower[key] - 'a' + 1 : 0;
     return shifts ? upper[key] : lower[key];
 }

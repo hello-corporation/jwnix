@@ -47,7 +47,8 @@ _Noreturn void start_kernel(void *programs, bool graphics)
     terminal_init(graphics);
     interrupts_init();
     unix_init(programs);
-    terminal_writestring("jwnix\n");
+    char *motd[] = { "cat", "/etc/motd", 0 };
+    cat(2, motd);
     char *argv[] = { "sh", 0 };
     for (;;)
         sh_main(1, argv);

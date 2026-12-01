@@ -2,10 +2,12 @@
 #include <terminal.h>
 #include <unix.h>
 
-#define INODES 32
+#define INODES 64
 #define FILES 32
 #define FDS 12
 #define PIPE_BYTES 512
+
+_Static_assert(PATH_BYTES >= (INODES - 1) * NAME_BYTES + 1, "cwd paths must fit");
 
 enum { FREE, READY, DONE };
 
@@ -76,9 +78,9 @@ static struct inode *child(struct inode *dir, const char *name, size_t len)
 
 static struct inode *lookup(const char *path, bool create, bool directory)
 {
-    struct inode *dir = *path == '/' ? inodes : current->cwd;
-    if (!*path)
+    if (!path || !*path)
         return 0;
+    struct inode *dir = *path == '/' ? inodes : current->cwd;
     for (;;) {
         while (*path == '/')
             path++;
@@ -163,8 +165,10 @@ static void release(struct file *file)
 
 int open(const char *path, int mode)
 {
+    if (mode < O_READ || mode > O_UPDATE)
+        return -1;
     struct inode *node = lookup(path, false, false);
-    bool create = !node && mode != O_READ;
+    bool create = !node && (mode == O_WRITE || mode == O_APPEND);
     if (create)
         node = lookup(path, true, false);
     if (!node || (mode != O_READ && (node->directory || node->command)))
@@ -181,13 +185,117 @@ int open(const char *path, int mode)
     return fd;
 }
 
-void close(int fd)
+int close(int fd)
 {
     struct file *file = get(fd);
-    if (file) {
-        current->fd[fd] = 0;
-        release(file);
+    if (!file)
+        return -1;
+    current->fd[fd] = 0;
+    release(file);
+    return 0;
+}
+
+int dup2(int fd, int target)
+{
+    struct file *file = get(fd);
+    if (!file || target < 0 || target >= FDS)
+        return -1;
+    if (fd != target) {
+        file->refs++;
+        close(target);
+        current->fd[target] = file;
     }
+    return target;
+}
+
+int dup(int fd)
+{
+    if (!get(fd))
+        return -1;
+    for (int target = 0; target < FDS; target++)
+        if (!get(target))
+            return dup2(fd, target);
+    return -1;
+}
+
+static int inode_type(const struct inode *node)
+{
+    if (node->directory)
+        return T_DIRECTORY;
+    return node->command ? T_COMMAND : T_FILE;
+}
+
+int stat(const char *path, struct stat *info)
+{
+    struct inode *node = lookup(path, false, false);
+    if (!node || !info)
+        return -1;
+    *info = (struct stat){ inode_type(node), node->size };
+    return 0;
+}
+
+int fstat(int fd, struct stat *info)
+{
+    struct file *file = get(fd);
+    if (!file || !info)
+        return -1;
+    if (file->inode)
+        *info = (struct stat){ inode_type(file->inode), file->inode->size };
+    else
+        *info = (struct stat){ file == &tty ? T_TTY : T_PIPE, 0 };
+    return 0;
+}
+
+int lseek(int fd, long offset, int whence)
+{
+    struct file *file = get(fd);
+    if (!file || !file->inode || inode_type(file->inode) != T_FILE)
+        return -1;
+    int base;
+    switch (whence) {
+    case SEEK_SET: base = 0; break;
+    case SEEK_CUR: base = file->pos; break;
+    case SEEK_END: base = file->inode->size; break;
+    default: return -1;
+    }
+    if (offset < -base || offset > FILE_BYTES - base)
+        return -1;
+    return file->pos = base + offset;
+}
+
+int ftruncate(int fd, long length)
+{
+    struct file *file = get(fd);
+    if (!file || !file->inode || file->mode == O_READ ||
+        length < 0 || length > FILE_BYTES)
+        return -1;
+    struct inode *node = file->inode;
+    for (int i = node->size; i < length; i++)
+        node->data[i] = 0;
+    node->size = length;
+    return 0;
+}
+
+int getcwd(char *path, int size)
+{
+    int len = 0;
+    for (struct inode *dir = current->cwd; dir != inodes; dir = dir->parent)
+        len += strlen(dir->name) + 1;
+    if (!len)
+        len = 1;
+    if (!path || size <= len)
+        return -1;
+
+    int end = len;
+    path[end] = 0;
+    path[0] = '/';
+    for (struct inode *dir = current->cwd; dir != inodes; dir = dir->parent) {
+        int n = strlen(dir->name);
+        end -= n;
+        memcpy(path + end, dir->name, n);
+        path[--end] = '/';
+    }
+    return len + 1;
 }
 
 int chdir(const char *path)
@@ -206,6 +314,21 @@ int mkdir(const char *path)
     return lookup(path, true, true) ? 0 : -1;
 }
 
+int rmdir(const char *path)
+{
+    struct inode *node = lookup(path, false, false);
+    if (!node || node == inodes || !node->directory || node->opens)
+        return -1;
+    for (int i = 0; i < TASKS; i++)
+        if (tasks[i].state == READY && tasks[i].cwd == node)
+            return -1;
+    for (int i = 1; i < INODES; i++)
+        if (inodes[i].parent == node && inodes[i].name[0])
+            return -1;
+    node->name[0] = 0;
+    return 0;
+}
+
 int unlink(const char *path)
 {
     struct inode *node = lookup(path, false, false);
@@ -215,15 +338,16 @@ int unlink(const char *path)
     return 0;
 }
 
-int readdir(int fd, char name[NAME_BYTES])
+int readdir(int fd, struct dirent *entry)
 {
     struct file *file = get(fd);
-    if (!file || !file->inode || !file->inode->directory)
+    if (!entry || !file || !file->inode || !file->inode->directory)
         return -1;
-    while (++file->pos < INODES) {
-        struct inode *node = &inodes[file->pos];
+    while (file->pos < INODES) {
+        struct inode *node = &inodes[file->pos++];
         if (node->name[0] && node->parent == file->inode) {
-            memcpy(name, node->name, NAME_BYTES);
+            memcpy(entry->name, node->name, strlen(node->name) + 1);
+            entry->type = inode_type(node);
             return 1;
         }
     }
@@ -235,6 +359,44 @@ int istty(int fd)
     return get(fd) == &tty;
 }
 
+static int tty_key(void)
+{
+    int c;
+    while (!(c = terminal_getchar()))
+        yield();
+    return c;
+}
+
+int ioctl(int fd, int request, void *arg)
+{
+    if (!istty(fd))
+        return -1;
+    switch (request) {
+    case TTY_KEY:
+        return tty_key();
+    case TTY_SIZE:
+        if (!arg)
+            return -1;
+        *(struct tty_size *)arg = (struct tty_size){ TTY_ROWS, TTY_COLS };
+        return 0;
+    case TTY_MOVE: {
+        const struct tty_cursor *cursor = arg;
+        if (!cursor || (unsigned)cursor->row >= TTY_ROWS || (unsigned)cursor->col >= TTY_COLS)
+            return -1;
+        terminal_move(cursor->row, cursor->col);
+        return 0;
+    }
+    case TTY_ERASE:
+        terminal_erase();
+        return 0;
+    case TTY_CLEAR:
+        terminal_clear();
+        return 0;
+    default:
+        return -1;
+    }
+}
+
 static int tty_read(u8 *data, int count)
 {
     static u8 line[512];
@@ -243,11 +405,7 @@ static int tty_read(u8 *data, int count)
     if (pos == end && !eof) {
         pos = end = 0;
         for (;;) {
-            int c = terminal_getchar();
-            if (!c) {
-                yield();
-                continue;
-            }
+            int c = tty_key();
             if (c == 4) {
                 eof = true;
                 break;
@@ -277,6 +435,8 @@ static int tty_read(u8 *data, int count)
 
 int pipe(int ends[2])
 {
+    if (!ends)
+        return -1;
     for (int i = 0; i < TASKS - 1; i++) {
         struct pipe *p = &pipes[i];
         if (p->reader || p->writer)
@@ -299,13 +459,13 @@ int pipe(int ends[2])
 int read(int fd, void *data, int count)
 {
     struct file *file = get(fd);
-    if (!file || count < 0)
+    if (!file || count < 0 || (count && !data))
         return -1;
     if (!count)
         return 0;
     if (file == &tty)
         return tty_read(data, count);
-    if (file->mode != O_READ)
+    if (file->mode != O_READ && file->mode != O_UPDATE)
         return -1;
     if (file->pipe) {
         struct pipe *p = file->pipe;
@@ -332,7 +492,7 @@ int write(int fd, const void *data, int count)
 {
     struct file *file = get(fd);
     const u8 *src = data;
-    if (!file || count < 0)
+    if (!file || count < 0 || (count && !data))
         return -1;
     if (file == &tty) {
         for (int i = 0; i < count; i++)
@@ -341,6 +501,8 @@ int write(int fd, const void *data, int count)
     }
     if (file->mode == O_READ)
         return -1;
+    if (!count)
+        return 0;
     if (file->pipe) {
         struct pipe *p = file->pipe;
         for (int i = 0; i < count; i++) {
@@ -357,6 +519,8 @@ int write(int fd, const void *data, int count)
         file->pos = node->size;
     if (count > FILE_BYTES - file->pos)
         return -1;
+    for (int i = node->size; i < file->pos; i++)
+        node->data[i] = 0;
     memcpy(node->data + file->pos, src, count);
     file->pos += count;
     if (file->pos > node->size)
@@ -446,12 +610,29 @@ int wait(int pid)
     return task->status;
 }
 
-long system_call(u32 call, int fd, void *data, int count)
+long system_call(u32 call, long a, long b, long c)
 {
     switch (call) {
-    case 0: return read(fd, data, count);
-    case 1: return write(fd, data, count);
-    case 60: task_exit(fd);
+    case SYS_READ: return read(a, (void *)b, c);
+    case SYS_WRITE: return write(a, (const void *)b, c);
+    case SYS_OPEN: return open((const char *)a, b);
+    case SYS_CLOSE: return close(a);
+    case SYS_STAT: return stat((const char *)a, (struct stat *)b);
+    case SYS_FSTAT: return fstat(a, (struct stat *)b);
+    case SYS_LSEEK: return lseek(a, b, c);
+    case SYS_IOCTL: return ioctl(a, b, (void *)c);
+    case SYS_PIPE: return pipe((int *)a);
+    case SYS_DUP: return dup(a);
+    case SYS_DUP2: return dup2(a, b);
+    case SYS_GETPID: return current - tasks;
+    case SYS_EXIT: task_exit(a);
+    case SYS_FTRUNCATE: return ftruncate(a, b);
+    case SYS_READDIR: return readdir(a, (struct dirent *)b);
+    case SYS_GETCWD: return getcwd((char *)a, b);
+    case SYS_CHDIR: return chdir((const char *)a);
+    case SYS_MKDIR: return mkdir((const char *)a);
+    case SYS_RMDIR: return rmdir((const char *)a);
+    case SYS_UNLINK: return unlink((const char *)a);
     default: return -1;
     }
 }
@@ -459,6 +640,17 @@ long system_call(u32 call, int fd, void *data, int count)
 static void command(const char *path, int (*run)(int, char **))
 {
     lookup(path, true, false)->command = run;
+}
+
+extern const char etc_hostname[], etc_motd[];
+
+static void seed_file(const char *path, const char *contents)
+{
+    int fd = open(path, O_WRITE);
+    if (fd >= 0) {
+        write(fd, contents, strlen(contents));
+        close(fd);
+    }
 }
 
 void unix_init(void *code)
@@ -474,13 +666,21 @@ void unix_init(void *code)
         current->fd[fd] = &tty;
     bin = lookup("/bin", true, true);
     mkdir("/tmp");
+    mkdir("/etc");
+    seed_file("/etc/hostname", etc_hostname);
+    seed_file("/etc/motd", etc_motd);
     command("/bin/sh", sh_main);
     command("/bin/ls", ls);
     command("/bin/cat", cat);
     command("/bin/rm", rm);
     command("/bin/echo", echo);
     command("/bin/cd", cd);
+    command("/bin/pwd", pwd);
     command("/bin/mkdir", makedir);
+    command("/bin/rmdir", removedir);
+    command("/bin/hostname", hostname);
+    command("/bin/clear", clear);
+    command("/bin/vi", vi_main);
     command("/bin/as", assemble);
     command("/bin/cc", compile);
 }

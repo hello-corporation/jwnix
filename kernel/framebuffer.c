@@ -75,3 +75,13 @@ void framebuffer_putentryat(u16 entry, u32 column, u32 row)
         }
     }
 }
+
+void framebuffer_cursor(u32 column, u32 row)
+{
+    u32 scale = screen.scale;
+    u32 y = (row * FONT_HEIGHT + FONT_HEIGHT - 2) * scale;
+    volatile u32 *line = screen.pixels + (size_t)y * screen.stride + column * FONT_WIDTH * scale;
+    for (u32 dy = 0; dy < 2 * scale; dy++, line += screen.stride)
+        for (u32 x = 0; x < FONT_WIDTH * scale; x++)
+            line[x] ^= screen.colors[15];
+}
