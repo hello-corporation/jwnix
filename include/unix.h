@@ -1,13 +1,22 @@
 #ifndef JWNIX_UNIX_H
 #define JWNIX_UNIX_H
 
+#include <stdbool.h>
+#include <stddef.h>
 #include <syscall.h>
-#include <types.h>
+
+typedef unsigned char u8;
+typedef unsigned short u16;
+typedef unsigned int u32;
+typedef unsigned long long u64;
 
 #define TASKS 8
 #define INODES 64
 #define FILE_BYTES 8192
 #define PATH_BYTES 2048
+#define LINE_BYTES 512
+#define ARGS 16
+#define ARG_BYTES (LINE_BYTES + PATH_BYTES)
 #define AOUT "JWNX"
 #define AOUT_HEADER 4
 
@@ -33,13 +42,13 @@ int unlink(const char *path);
 const char *getpath(void);
 int setpath(const char *value);
 bool nextpath(const char **next, char dir[PATH_BYTES]);
-bool command_at(const char *dir, const char *name);
 
-int spawn(int argc, char **argv, int in, int out);
-int exec_path(const char *path, int argc, char **argv);
+int spawn(char **argv, int in, int out);
+int exec(const char *path, char **argv, int in, int out);
 void cancel(int pid);
 int wait(int pid);
 
+int read_up_to(int fd, void *data, int count);
 int print(int fd, const char *s);
 int error(const char *name, const char *message);
 

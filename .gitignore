@@ -1,9 +1,2 @@
-*.o
-*.iso
-*.bin
-jasonwnix
-/tags
 /.build/
-/jwnix.tar.gz
-/Documentation/history/toybox/
-/scripts/qemu/__pycache__/
+/jwnix.img

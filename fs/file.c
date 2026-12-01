@@ -1,7 +1,7 @@
 #include <ramfs.h>
 #include <string.h>
 #include <task.h>
-#include <terminal.h>
+#include <tty.h>
 
 #define FILES 32
 #define PIPE_BYTES 512
@@ -61,6 +61,8 @@ static void release(struct file *file)
 
 int open(const char *path, int mode)
 {
+    bool cloexec = mode & O_CLOEXEC;
+    mode &= ~O_CLOEXEC;
     if (mode < O_READ || mode > O_UPDATE)
         return -1;
     int fd = fd_install((struct file){ .mode = mode });
@@ -77,6 +79,8 @@ int open(const char *path, int mode)
     node->opens++;
     if (mode == O_WRITE)
         node->size = 0;
+    if (cloexec)
+        current->close_on_exec |= 1u << fd;
     return fd;
 }
 
@@ -86,6 +90,7 @@ int close(int fd)
     if (!file)
         return -1;
     current->fd[fd] = 0;
+    current->close_on_exec &= ~(1u << fd);
     release(file);
     return 0;
 }
@@ -132,10 +137,17 @@ int lseek(int fd, long offset, int whence)
         return -1;
     int base;
     switch (whence) {
-    case SEEK_SET: base = 0; break;
-    case SEEK_CUR: base = file->pos; break;
-    case SEEK_END: base = file->inode->size; break;
-    default: return -1;
+    case SEEK_SET:
+        base = 0;
+        break;
+    case SEEK_CUR:
+        base = file->pos;
+        break;
+    case SEEK_END:
+        base = file->inode->size;
+        break;
+    default:
+        return -1;
     }
     if (offset < -base || offset > FILE_BYTES - base)
         return -1;
@@ -200,6 +212,22 @@ void files_close(struct task *task)
         release(task->fd[fd]);
         task->fd[fd] = 0;
     }
+    task->close_on_exec = 0;
+}
+
+void files_exec(int in, int out)
+{
+    if (in != 0) {
+        dup2(in, 0);
+        close(in);
+    }
+    if (out != 1) {
+        dup2(out, 1);
+        close(out);
+    }
+    for (int fd = 0; fd < FDS; fd++)
+        if (current->close_on_exec & (1u << fd))
+            close(fd);
 }
 
 int pipe(int ends[2])

@@ -1,7 +1,7 @@
 #ifndef JWNIX_STRING_H
 #define JWNIX_STRING_H
 
-#include <types.h>
+#include <stddef.h>
 
 void *memcpy(void *dst, const void *src, size_t count);
 void *memmove(void *dst, const void *src, size_t count);

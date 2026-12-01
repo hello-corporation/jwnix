@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+import os
+import select
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+LIMIT = 8192
+
+
+def read_bytes(wire, size, vm):
+    data = bytearray()
+    while len(data) < size:
+        if vm.poll() is not None:
+            raise EOFError
+        if select.select([wire], [], [], 0.2)[0]:
+            data.extend(wire.read(size - len(data)))
+    return data
+
+
+def write_bytes(wire, data, vm):
+    data = memoryview(data)
+    while data:
+        if vm.poll() is not None:
+            raise EOFError
+        if select.select([], [wire], [], 0.2)[1]:
+            data = data[wire.write(data[:select.PIPE_BUF]):]
+
+
+def ask(lord, prompt, directory, env, vm):
+    with subprocess.Popen(
+        [lord, "--permission", "text"], cwd=directory, env=env,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    ) as model:
+        try:
+            deadline = time.monotonic() + 120
+            while vm.poll() is None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("model timed out")
+                try:
+                    output, errors = model.communicate(prompt, timeout=min(remaining, 0.2))
+                    status = model.returncode
+                    if status < 0:
+                        status = 128 - status
+                    return status, output[:LIMIT], errors[-LIMIT:]
+                except subprocess.TimeoutExpired:
+                    prompt = None
+            raise EOFError
+        finally:
+            if model.poll() is None:
+                model.kill()
+
+
+def relay(requests, replies, lord, directory, vm):
+    env = os.environ.copy()
+    env.pop("LORD_PROGRAM", None)
+    env.pop("NSH_PROGRAM", None)
+
+    while read_bytes(requests, 4, vm) == b"JWL1":
+        size = int.from_bytes(read_bytes(requests, 2, vm), "big")
+        if not 0 < size <= LIMIT:
+            return
+        prompt = read_bytes(requests, size, vm)
+        write_bytes(replies, b"L", vm)
+        try:
+            status, output, errors = ask(lord, prompt, directory, env, vm)
+        except OSError as error:
+            status, output, errors = 1, b"", f"lord: {error}\n".encode()
+        frame = bytearray([status])
+        for stream in (output, errors):
+            frame.extend(len(stream).to_bytes(2, "big"))
+            frame.extend(stream)
+        write_bytes(replies, frame, vm)
+
+
+def boot(command, lord):
+    with tempfile.TemporaryDirectory(prefix="jwnix-") as directory:
+        path = os.path.join(directory, "com2")
+        os.mkfifo(path + ".out", 0o600)
+        os.mkfifo(path + ".in", 0o600)
+        command += ["-serial", f"pipe:{path}"]
+        # Open both ends so neither process has to connect first.
+        with open(path + ".out", "r+b", buffering=0) as requests, \
+             open(path + ".in", "r+b", buffering=0) as replies, \
+             subprocess.Popen(command) as vm:
+            try:
+                relay(requests, replies, lord, directory, vm)
+            except EOFError:
+                pass
+            finally:
+                if vm.poll() is None:
+                    vm.terminate()
+            return vm.wait()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        sys.exit("usage: bin/relay qemu [options]")
+    name = os.environ.get("LORD") or "lord"
+    lord = shutil.which(name)
+    if not lord:
+        sys.exit(f"lord: executable not found: {name}")
+    try:
+        sys.exit(boot(sys.argv[1:], os.path.abspath(lord)))
+    except OSError as error:
+        sys.exit(f"lord: {error}")
+    except KeyboardInterrupt:
+        sys.exit(130)

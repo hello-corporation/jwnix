@@ -1,3 +1,63 @@
-#!/bin/sh
-set -eu
-exec python3 "${0%/*}/../scripts/qemu/smoke.py" "$@"
+#!/usr/bin/env python3
+import os
+import select
+import subprocess
+import sys
+import time
+
+
+def check(vm):
+    pending = b""
+
+    def reply():
+        nonlocal pending
+        deadline = time.monotonic() + 5
+        while b"@ " not in pending:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or not select.select([vm.stdout], [], [], remaining)[0]:
+                raise RuntimeError(f"guest stopped responding: {pending!r}")
+            data = os.read(vm.stdout.fileno(), 4096)
+            if not data:
+                raise RuntimeError(f"QEMU closed its console: {pending!r}")
+            pending += data.replace(b"\r", b"")
+        body, pending = pending.split(b"@ ", 1)
+        return body
+
+    def send(data):
+        vm.stdin.write(data)
+        vm.stdin.flush()
+
+    def command(line, expected=b""):
+        send(line + b"\n")
+        body = reply()
+        if body != line + b"\n" + expected:
+            raise RuntimeError(f"{line!r}: unexpected console output {body!r}")
+
+    if reply() != b"jwnix\n":
+        raise RuntimeError("guest did not run /etc/rc")
+    command(b"cd /tmp")
+    line = b"0123456789" * 32
+    command(b"echo " + line + b" > stream")
+    command(b"echo " + line + b" >> stream")
+    command(b"cat < stream | cat | cat", (line + b"\n") * 2)
+
+    command(b"echo old-longer-content > edited")
+    send(b"vi edited\nddipass-vi\x1b:wq\n")
+    reply()
+    command(b"cat edited", b"pass-vi\n")
+
+    command(b"""echo 'int main() { return exec("echo"); }' > demo.c""")
+    command(b"cc demo.c -o demo")
+    command(b"./demo pass-exec | cat", b"pass-exec\n")
+    command(b"exec echo pass-init", b"pass-init\n")
+    command(b"pwd", b"/\n")
+
+
+with subprocess.Popen(
+    sys.argv[1:], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+) as vm:
+    try:
+        check(vm)
+    finally:
+        vm.terminate()
+print("jwnix: boot, pipes, vi, cc, exec, and init passed")

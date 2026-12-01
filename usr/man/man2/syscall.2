@@ -35,6 +35,10 @@ creates or truncates a file.
 creates a file if necessary and appends each write to its end.
 .B O_UPDATE
 opens an existing file for reading and writing.
+Bitwise OR
+.B O_CLOEXEC
+into the mode to close the descriptor on a successful
+.BR exec .
 .TP
 .B 3 close(fd)
 Release a descriptor and return zero.
@@ -81,13 +85,17 @@ and return
 .B 39 getpid()
 Return the current task ID.
 .TP
-.B 59 run(path)
-Run a command with the caller's arguments and standard streams.
+.B 59 exec(path, argv)
+Replace the current program in the same task.
 Names without a slash are searched for in
 .BR PATH .
-A linked command runs in the current task.
-A native executable runs in another task while the caller waits.
-Return the command's exit status, or 1 with a diagnostic if it cannot run.
+The replacement gets a fresh stack and keeps the task ID, working
+directory, search path, and open descriptors, subject to
+.BR O_CLOEXEC .
+Pass a NUL-terminated vector of argument strings.
+A null vector pointer keeps the current arguments.
+The limit is 16 arguments and 2560 bytes including string terminators.
+Failure returns \-1 and writes a diagnostic.
 .TP
 .B 60 exit(status)
 End the current task with the given status.
@@ -118,10 +126,20 @@ Remove an empty, unused directory and return zero.
 .TP
 .B 87 unlink(path)
 Remove the name of a regular file and return zero.
+.SH EXECUTABLE FILES
+A native executable starts with the four ASCII bytes
+.BR JWNX .
+The remaining bytes are position-independent x86-64 code.
+The whole file fits in 8192 bytes.
+The kernel copies the code into the task's executable slot
+and calls the first byte as
+.BR "int main(int argc, char **argv)" .
+Entry and return follow the System V AMD64 calling convention.
+Returning supplies the task's exit status.
 .SH FILES
 .I include/syscall.h
 contains the numbers, modes, and data structures.
 .SH "SEE ALSO"
+.BR cc (1),
 .BR tty (4),
-.BR a.out (5),
 .BR jwnix (7)

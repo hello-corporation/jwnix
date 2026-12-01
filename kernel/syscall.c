@@ -15,7 +15,7 @@ long system_call(u32 call, long a, long b, long c)
     case SYS_DUP: return dup(a);
     case SYS_DUP2: return dup2(a, b);
     case SYS_GETPID: return task_id();
-    case SYS_RUN: return exec_run((const char *)a);
+    case SYS_EXEC: return exec((const char *)a, (char **)b, 0, 1);
     case SYS_EXIT: task_exit(a);
     case SYS_FTRUNCATE: return ftruncate(a, b);
     case SYS_READDIR: return readdir(a, (struct dirent *)b);

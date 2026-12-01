@@ -24,10 +24,10 @@ Falling through the end returns zero.
 writes a string literal and a newline.
 .BI putchar( expression )
 writes the low byte of an integer.
-.BI run( string )
-is an integer expression that runs the named command
-with the caller's arguments and standard streams.
-It yields that command's exit status.
+.BI exec( string )
+replaces the running program with the named command,
+keeping its arguments and standard streams.
+The expression yields \-1 on failure.
 .PP
 Source is limited to 4096 bytes.
 A source name of
@@ -42,7 +42,5 @@ cc hello.c
 \&./a.out
 .fi
 .SH "SEE ALSO"
-.BR as (1),
-.BR make (1),
-.BR syscall (2),
-.BR a.out (5)
+.BR sh (1),
+.BR syscall (2)

@@ -10,11 +10,11 @@ sh \- command interpreter
 .SH DESCRIPTION
 Sh reads commands from
 .I file
-or from the standard input.
+or the standard input.
 With
 .BR \-c ,
-it executes the given command string.
-A terminal input is prompted with
+it reads the given command string.
+At a terminal it prompts with
 .BR @ .
 .PP
 A newline or
@@ -29,7 +29,6 @@ connect the output of one command to the input of the next.
 and
 .B >>
 read from, replace, and append to files, respectively.
-Redirections may appear anywhere in a command.
 .PP
 Single quotes preserve the characters inside them.
 Outside single quotes a backslash can quote a character.
@@ -45,45 +44,28 @@ at the start of a word begins a comment.
 .PP
 Commands containing a slash are looked up by pathname.
 Other commands are searched for in
-.BR PATH .
-A command consisting of
+.BR PATH ,
+a colon-separated list that starts as
+.IR /bin .
 .BI PATH= value
 or
 .BI "export PATH=" value
-sets the search path for the current shell and its children.
-A standalone
-.B cd
-or
-.B chdir
-changes the shell's directory.
+sets the path for the current shell and its children.
+An empty path component means the working directory.
 .PP
-Tab completes commands and pathnames.
-It extends a common prefix or lists the possible names.
-After
 .B cd
-or
-.B chdir
-it completes directories.
-Ctrl-L clears the screen and redraws the line.
-Ctrl-U erases the line.
-Ctrl-C discards it.
-Ctrl-D ends input.
+changes the shell's directory.
+With no argument it goes to
+.IR / .
+.BI "exec " "command [arg ...]"
+replaces the shell with the given command.
+Any redirections go with the replacement.
+Within a pipeline these two commands affect their own stage.
 .PP
 Sh returns the status of the last command in the last pipeline.
 A line holds up to 511 bytes.
-A command holds up to 16 words, including its name.
-A pipeline holds up to seven commands, subject to available tasks.
-.SH FILES
-.TP
-.I /bin/sh
-The installed launcher, built from
-.IR /src/nsh/src/main.c .
-.TP
-.I /lib/sh/core
-The linked command interpreter called by the launcher.
-.TP
-.I /etc/path
-The initial search path, read on each new console session.
+A command holds up to 16 words.
+Pipelines use one task per stage, with up to six stages at the login shell.
 .SH EXAMPLE
 .nf
 cd /tmp
@@ -92,7 +74,5 @@ echo again >> letter
 cat < letter | cat
 .fi
 .SH "SEE ALSO"
-.BR cd (1),
-.BR make (1),
-.BR tty (4),
-.BR path (5)
+.BR syscall (2),
+.BR tty (4)

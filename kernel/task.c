@@ -1,4 +1,3 @@
-#include <ramfs.h>
 #include <string.h>
 #include <task.h>
 
@@ -9,10 +8,8 @@ struct task *current;
 
 extern void switch_stack(void **from, void *to);
 
-void task_init(void *programs)
+void task_init(void)
 {
-    for (int i = 0; i < TASKS; i++)
-        tasks[i].code = (u8 *)programs + i * FILE_BYTES;
     current = tasks;
     current->state = READY;
 }
@@ -39,6 +36,8 @@ void task_yield(void)
             struct task *prev = current;
             current = next;
             switch_stack(&prev->sp, next->sp);
+            /* Other tasks may have changed shared state on this call. */
+            asm volatile("" ::: "memory");
             return;
         }
     }
@@ -56,10 +55,11 @@ _Noreturn void task_exit(int status)
 
 static _Noreturn void task_start(void)
 {
-    task_exit(exec_path(current->exec_name, current->argc, current->argv));
+    exec(current->argv[0], current->argv, 0, 1);
+    task_exit(1);
 }
 
-int spawn_path(const char *path, int argc, char **argv, int in, int out)
+int spawn(char **argv, int in, int out)
 {
     for (int pid = 1; pid < TASKS; pid++) {
         struct task *task = &tasks[pid];
@@ -75,18 +75,12 @@ int spawn_path(const char *path, int argc, char **argv, int in, int out)
         task->sp = sp;
         task->state = READY;
         task->cwd = current->cwd;
-        task->argc = argc;
+        /* The parent keeps argv alive until wait returns. */
         task->argv = argv;
-        task->exec_name = path;
         memcpy(task->path, current->path, strlen(current->path) + 1);
         return pid;
     }
     return -1;
-}
-
-int spawn(int argc, char **argv, int in, int out)
-{
-    return spawn_path(argv[0], argc, argv, in, out);
 }
 
 /* The shell may discard a pipeline before its first yield. */

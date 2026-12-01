@@ -20,9 +20,4 @@ struct inode *inode_child(struct inode *dir, const char *name, size_t len);
 int inode_type(const struct inode *node);
 int inode_readdir(const struct inode *dir, int *pos, struct dirent *entry);
 
-struct task;
-void files_init(void);
-int files_inherit(struct task *task, int in, int out);
-void files_close(struct task *task);
-
 #endif

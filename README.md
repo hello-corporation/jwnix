@@ -1,48 +1,53 @@
 # jwnix
 
-jwnix is an educational x86-64 system with a Unix shell, a RAM filesystem,
-a small vi editor, and its own assembler and C compiler.
-[Project history](Documentation/history)
+A small x86-64 Unix you can boot in a terminal. It has a shell, a RAM
+filesystem, pipes, vi, and a C compiler small enough to read. Programs
+use `int 0x80` to open files, write to pipes, and replace themselves.
 
-## Boot
-
-On x86-64 Linux, install GNU Make, GCC with `-Oz` support, GNU binutils,
-and NASM. Install mtools and cdrtools for the ISO, and QEMU to run it.
+On x86-64 Linux, build with GNU Make, GCC, and GNU binutils. QEMU boots
+the BIOS disk image and puts the serial console in your terminal.
 
 ```sh
-make qemu    # boot the BIOS floppy in QEMU
-make iso     # build jasonwnix.iso for BIOS and 64-bit UEFI
-make run     # boot the ISO in QEMU, also the default for make
-make smoke   # check the ISO over the serial console with Python 3
+make run
 ```
 
-At the `@` prompt, try this session. Files live in RAM until reboot.
+At the `@` prompt, try making a program.
 
 ```sh
 cd /tmp
-echo hello > letter
-echo again >> letter
-cat letter | cat
+echo 'int main() { puts("hello"); return 0; }' > hello.c
+vi hello.c
+cc hello.c
+exec ./a.out
 ```
 
-## Manual
+In `vi`, press `i` to edit, then Escape and `:wq` to save. When the
+program returns, init starts a fresh shell. Ctrl-A then X exits QEMU.
 
-Read the manual pages from the checkout with the host's `man` command.
+## Ask a model
+
+`make run-lord` uses Python 3 to connect COM2 to the host's `lord`
+command. Use `LORD=/path/to/lord` to choose the executable. Provider
+selection and authentication happen on the host.
+
+```sh
+echo 'Why does a pipe need an end-of-file?' | lord
+```
+
+## Boot a revision
+
+Commit changes to the kernel or `etc/rc` as ordinary source changes.
+`make run REV=HEAD^` builds and boots the parent commit from a temporary
+Git archive. Files created inside jwnix live in RAM until reboot.
+
+## Read the source
+
+`boot/boot.S` takes you from the first disk sector to `init/main.c`.
+Follow an `exec` from `usr/sh.c` into `kernel/exec.c` or a pipe from
+the shell into `fs/file.c`.
 
 ```sh
 man -M "$PWD/usr/man" 7 jwnix
-man -M "$PWD/usr/man" 8 boot
-man -M "$PWD/usr/man" 1 sh
 man -M "$PWD/usr/man" 2 syscall
+make smoke
 ```
-
-Start with the system overview and boot instructions. The command pages cover
-the shell, editor, native tools, and optional COM2 relay. Section 5 covers
-`a.out`, `/etc/path`, and `/etc/worlds`. [Manual pages](usr/man)
-
-## Source
-
-Start at [init/main.c](init/main.c). Firmware entry is under `arch/x86/boot`,
-terminal code under `drivers/tty`, files and pipes under `fs`, and tasks,
-loading, and system calls under `kernel`. Commands and the shell launcher
-live under `usr/src`.

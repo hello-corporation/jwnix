@@ -3,12 +3,13 @@
 tty \- console terminal
 .SH DESCRIPTION
 Standard input, output, and error start on the console.
-It uses a PS/2 keyboard and an 80-column, 25-row display.
-COM1 carries the same session at 115200 baud, 8 data bits, no parity,
-and one stop bit, with ANSI cursor and arrow-key sequences.
+The console uses COM1 at 115200 baud, 8 data bits, no parity,
+and one stop bit.
+It uses ANSI cursor and arrow-key sequences for an 80-column, 25-row terminal.
 .PP
 A read collects an edited line.
-Backspace erases a character and Ctrl-D ends input.
+Backspace erases a character, Ctrl-U erases the line, Ctrl-C discards it,
+and Ctrl-D ends input.
 A terminal
 .B ioctl
 accepts the following requests.

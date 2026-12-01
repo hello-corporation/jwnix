@@ -12,22 +12,28 @@ struct task {
     struct file *fd[FDS];
     struct inode *cwd;
     void *sp;
-    u8 *code;
-    int argc, state, status;
+    unsigned close_on_exec;
+    int state, status, argc;
+    int (*entry)(int, char **);
     char **argv;
-    const char *exec_name;
+    char *arg_vector[ARGS + 1];
+    char args[ARG_BYTES];
     char path[PATH_BYTES];
+    u8 code[FILE_BYTES];
     u64 stack[2048] __attribute__((aligned(16)));
 };
 
 extern struct task *current;
 
-void task_init(void *programs);
+void task_init(void);
 int task_id(void);
 void task_yield(void);
 bool task_uses_cwd(const struct inode *node);
-int spawn_path(const char *path, int argc, char **argv, int in, int out);
 _Noreturn void task_exit(int status);
-int exec_run(const char *path);
+
+void files_init(void);
+int files_inherit(struct task *task, int in, int out);
+void files_close(struct task *task);
+void files_exec(int in, int out);
 
 #endif
