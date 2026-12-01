@@ -1,7 +1,6 @@
-#include <io.h>
+#include <commands.h>
+#include <uart.h>
 #include <unix.h>
-
-#define COM2 0x2f8
 
 static u64 cycles(void)
 {
@@ -10,21 +9,16 @@ static u64 cycles(void)
     return ((u64)high << 32) | low;
 }
 
-static void serial_put(u8 value)
-{
-    while (!(inb(COM2 + 5) & 0x20))
-        asm volatile("pause");
-    outb(COM2, value);
-}
-
 static int serial_get(u64 deadline)
 {
-    while (!(inb(COM2 + 5) & 1)) {
+    for (;;) {
+        int c = uart_get(COM2);
+        if (c >= 0)
+            return c;
         if (cycles() >= deadline)
             return -1;
         asm volatile("pause");
     }
-    return inb(COM2);
 }
 
 static int stream(int fd, u64 deadline)
@@ -64,11 +58,11 @@ static int relay_request(void)
         return error("lord", "empty prompt");
 
     for (const char *p = "JWL1"; *p; p++)
-        serial_put(*p);
-    serial_put(len >> 8);
-    serial_put(len);
+        uart_put(COM2, *p);
+    uart_put(COM2, len >> 8);
+    uart_put(COM2, len);
     for (int i = 0; i < len; i++)
-        serial_put(prompt[i]);
+        uart_put(COM2, prompt[i]);
 
     if (serial_get(cycles() + 3000000000ULL) != 'L')
         return error("lord", "no reply from the COM2 host relay");
@@ -84,18 +78,10 @@ int lord(int argc, char **argv)
     static bool busy;
     if (argc != 1)
         return error(argv[0], "send one text prompt on stdin, authentication is on the relay host");
-    if (inb(COM2 + 5) == 0xff)
-        return error(argv[0], "COM2 host relay unavailable");
     if (busy)
         return error(argv[0], "COM2 host relay busy");
-    /* COM2 is independent of the interactive console on COM1. */
-    outb(COM2 + 1, 0);
-    outb(COM2 + 3, 0x80);
-    outb(COM2, 1);
-    outb(COM2 + 1, 0);
-    outb(COM2 + 3, 3);
-    outb(COM2 + 2, 0xc7);
-    outb(COM2 + 4, 3);
+    if (!uart_init(COM2))
+        return error(argv[0], "COM2 host relay unavailable");
     busy = true;
     int status = relay_request();
     busy = false;

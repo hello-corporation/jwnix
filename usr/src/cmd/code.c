@@ -92,27 +92,6 @@ int character(const char **s)
     }
 }
 
-int translate(int argc, char **argv, const char *(*generate)(const char *, struct image *))
-{
-    const char *input = 0, *output = "a.out";
-    for (int i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "-o")) {
-            if (++i == argc)
-                goto usage;
-            output = argv[i];
-        } else if (input) {
-            goto usage;
-        } else {
-            input = argv[i];
-        }
-    }
-    if (input)
-        return translate_file(input, output, generate);
-
-usage:
-    return error(argv[0], "usage: [-o output] source");
-}
-
 int translate_file(const char *input, const char *output, const char *(*generate)(const char *, struct image *))
 {
     int fd = !strcmp(input, "-") ? 0 : open(input, O_READ);
@@ -149,4 +128,25 @@ int translate_file(const char *input, const char *output, const char *(*generate
     n = write(fd, out.bytes, out.len);
     close(fd);
     return n == out.len ? 0 : error(output, "write failed");
+}
+
+int translate(int argc, char **argv, const char *(*generate)(const char *, struct image *))
+{
+    const char *input = 0, *output = "a.out";
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "-o")) {
+            if (++i == argc)
+                goto usage;
+            output = argv[i];
+        } else if (input) {
+            goto usage;
+        } else {
+            input = argv[i];
+        }
+    }
+    if (input)
+        return translate_file(input, output, generate);
+
+usage:
+    return error(argv[0], "usage: [-o output] source");
 }

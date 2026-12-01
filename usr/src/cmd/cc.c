@@ -1,4 +1,5 @@
 #include "code.h"
+#include <commands.h>
 #include <string.h>
 
 #define LOCALS 16

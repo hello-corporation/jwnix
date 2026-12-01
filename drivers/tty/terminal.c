@@ -1,9 +1,9 @@
 #include <framebuffer.h>
 #include <io.h>
-#include <keyboard.h>
+#include "keyboard.h"
 #include <terminal.h>
+#include <uart.h>
 
-#define COM1 0x3f8
 #define TEXT 0x0700
 
 static volatile u16 *const vga = (volatile u16 *)0xb8000;
@@ -15,7 +15,7 @@ static void screen_clear(void)
     if (graphics) {
         framebuffer_clear();
     } else {
-        for (unsigned i = 0; i < VGA_WIDTH * VGA_HEIGHT; i++)
+        for (unsigned i = 0; i < TTY_COLS * TTY_ROWS; i++)
             vga[i] = TEXT | ' ';
     }
 }
@@ -23,37 +23,21 @@ static void screen_clear(void)
 void terminal_init(bool use_graphics)
 {
     graphics = use_graphics;
-    serial = inb(COM1 + 5) != 0xff;
-    if (serial) {
-        outb(COM1 + 1, 0);
-        outb(COM1 + 3, 0x80);       /* set the divisor for 115200 baud */
-        outb(COM1, 1);
-        outb(COM1 + 1, 0);
-        outb(COM1 + 3, 3);          /* 8 data bits, no parity, one stop bit */
-        outb(COM1 + 2, 0xc7);
-        outb(COM1 + 4, 3);
-    }
+    serial = uart_init(COM1);
     screen_clear();
-}
-
-static void serial_put(u8 c)
-{
-    while (!(inb(COM1 + 5) & 0x20))
-        asm volatile("pause");
-    outb(COM1, c);
 }
 
 static void serial_write(const char *s)
 {
     while (*s)
-        serial_put(*s++);
+        uart_put(COM1, *s++);
 }
 
 static void serial_number(unsigned n)
 {
     if (n >= 10)
-        serial_put('0' + n / 10);
-    serial_put('0' + n % 10);
+        uart_put(COM1, '0' + n / 10);
+    uart_put(COM1, '0' + n % 10);
 }
 
 static void screen_put(unsigned x, u8 c)
@@ -61,7 +45,7 @@ static void screen_put(unsigned x, u8 c)
     if (graphics)
         framebuffer_putentryat(TEXT | c, x, row);
     else
-        vga[row * VGA_WIDTH + x] = TEXT | c;
+        vga[row * TTY_COLS + x] = TEXT | c;
 }
 
 static void hide_cursor(void)
@@ -75,7 +59,7 @@ static void hide_cursor(void)
 static void vga_cursor(void)
 {
     if (!graphics) {
-        unsigned cursor = row * VGA_WIDTH + col;
+        unsigned cursor = row * TTY_COLS + col;
         outb(0x3d4, 0x0f);
         outb(0x3d5, cursor);
         outb(0x3d4, 0x0e);
@@ -92,16 +76,16 @@ void terminal_move(unsigned y, unsigned x)
     if (serial) {
         serial_write("\033[");
         serial_number(row + 1);
-        serial_put(';');
+        uart_put(COM1, ';');
         serial_number(col + 1);
-        serial_put('H');
+        uart_put(COM1, 'H');
     }
 }
 
 void terminal_erase(void)
 {
     hide_cursor();
-    for (unsigned x = col; x < VGA_WIDTH; x++)
+    for (unsigned x = col; x < TTY_COLS; x++)
         screen_put(x, ' ');
     if (serial)
         serial_write("\033[K");
@@ -128,11 +112,11 @@ void terminal_putchar(u8 c)
     hide_cursor();
     if (serial) {
         if (c == '\n')
-            serial_put('\r');
-        serial_put(c);
+            uart_put(COM1, '\r');
+        uart_put(COM1, c);
         if (c == '\b') {
-            serial_put(' ');
-            serial_put('\b');
+            uart_put(COM1, ' ');
+            uart_put(COM1, '\b');
         }
     }
     if (c == '\r') {
@@ -143,7 +127,7 @@ void terminal_putchar(u8 c)
     } else if (c == '\b') {
         if (col || row) {
             if (!col) {
-                col = VGA_WIDTH;
+                col = TTY_COLS;
                 row--;
             }
             col--;
@@ -151,20 +135,20 @@ void terminal_putchar(u8 c)
         }
     } else if (c >= ' ') {
         screen_put(col, c);
-        if (++col == VGA_WIDTH) {
+        if (++col == TTY_COLS) {
             col = 0;
             row++;
         }
     }
-    if (row == VGA_HEIGHT) {
+    if (row == TTY_ROWS) {
         row--;
         if (graphics) {
             framebuffer_scroll();
         } else {
-            for (unsigned i = 0; i < row * VGA_WIDTH; i++)
-                vga[i] = vga[i + VGA_WIDTH];
-            for (unsigned i = 0; i < VGA_WIDTH; i++)
-                vga[row * VGA_WIDTH + i] = TEXT | ' ';
+            for (unsigned i = 0; i < row * TTY_COLS; i++)
+                vga[i] = vga[i + TTY_COLS];
+            for (unsigned i = 0; i < TTY_COLS; i++)
+                vga[row * TTY_COLS + i] = TEXT | ' ';
         }
     }
     vga_cursor();
@@ -176,16 +160,11 @@ void terminal_writestring(const char *str)
         terminal_putchar(*str++);
 }
 
-static int serial_input(void)
-{
-    return (inb(COM1 + 5) & 1) ? inb(COM1) : -1;
-}
-
 /* Give an ANSI key sequence time to arrive while accepting a lone Escape. */
 static int serial_next(void)
 {
     for (unsigned i = 0; i < 4096; i++) {
-        int c = serial_input();
+        int c = uart_get(COM1);
         if (c >= 0)
             return c;
     }
@@ -200,7 +179,7 @@ int terminal_getchar(void)
     }
     if (serial) {
         static int pending = -1;
-        int c = pending >= 0 ? pending : serial_input();
+        int c = pending >= 0 ? pending : uart_get(COM1);
         pending = -1;
         if (c == 27) {
             int next = serial_next();

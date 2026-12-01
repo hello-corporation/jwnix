@@ -1,5 +1,5 @@
 #include <io.h>
-#include <keyboard.h>
+#include "keyboard.h"
 #include <syscall.h>
 
 static const u8 lower[] = {

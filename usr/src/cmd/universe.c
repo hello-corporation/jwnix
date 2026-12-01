@@ -1,3 +1,4 @@
+#include <commands.h>
 #include <string.h>
 #include <unix.h>
 

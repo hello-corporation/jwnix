@@ -10,7 +10,7 @@ static const struct efi_guid gop_guid = {
 static bool usable_mode(const struct efi_gop_info *info)
 {
     return info->pixel_format <= EFI_PIXEL_BGR &&
-           info->width >= VGA_WIDTH * FONT_WIDTH && info->height >= VGA_HEIGHT * FONT_HEIGHT &&
+           info->width >= TTY_COLS * FONT_WIDTH && info->height >= TTY_ROWS * FONT_HEIGHT &&
            info->stride >= info->width;
 }
 

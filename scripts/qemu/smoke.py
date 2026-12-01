@@ -1,58 +1,13 @@
 import argparse
-from contextlib import ExitStack
+from contextlib import nullcontext
 import os
-from queue import Empty, SimpleQueue
+from queue import Empty
 import select
 import shutil
 import subprocess
-import tempfile
-import threading
 import time
 
-
-def exactly(stream, size):
-    result = bytearray()
-    while len(result) < size:
-        chunk = stream.read(size - len(result))
-        if not chunk:
-            raise EOFError("guest closed COM2")
-        result.extend(chunk)
-    return bytes(result)
-
-
-def serve(reader, writer, lord, workdir, reports):
-    try:
-        while exactly(reader, 4) == b"JWL1":
-            size = int.from_bytes(exactly(reader, 2), "big")
-            if not 0 < size <= 8192:
-                return
-            request = exactly(reader, size)
-            writer.write(b"L")
-            writer.flush()
-            env = os.environ.copy()
-            env.pop("LORD_PROGRAM", None)
-            env.pop("NSH_PROGRAM", None)
-            try:
-                result = subprocess.run(
-                    [lord, "--permission", "text"],
-                    input=request,
-                    capture_output=True,
-                    cwd=workdir,
-                    env=env,
-                    timeout=120,
-                )
-                status = result.returncode if result.returncode >= 0 else 128 - result.returncode
-                output, errors = result.stdout[:8192], result.stderr[-8192:]
-            except (OSError, subprocess.TimeoutExpired) as error:
-                status, output, errors = 1, b"", f"lord: {error}\n".encode()
-            if reports is not None:
-                reports.put(status)
-            writer.write(bytes([status]))
-            for stream in (output, errors):
-                writer.write(len(stream).to_bytes(2, "big") + stream)
-            writer.flush()
-    except (OSError, EOFError):
-        return
+from relay import host_relay
 
 
 class Console:
@@ -174,33 +129,21 @@ def main():
         args.qemu, "-cdrom", args.iso, "-boot", "order=d", "-display", "none",
         "-monitor", "none", "-serial", "stdio", "-nic", "none",
     ]
+    relay = host_relay(lord, not args.interactive) if lord else nullcontext(([], None))
     try:
-        with tempfile.TemporaryDirectory(prefix="jwnix-") as temporary:
-            with ExitStack() as resources:
-                reports = None
-                if lord:
-                    serial = os.path.join(temporary, "com2")
-                    os.mkfifo(serial + ".in", 0o600)
-                    os.mkfifo(serial + ".out", 0o600)
-                    reader = resources.enter_context(os.fdopen(os.open(serial + ".out", os.O_RDWR), "rb", buffering=0))
-                    writer = resources.enter_context(os.fdopen(os.open(serial + ".in", os.O_RDWR), "wb"))
-                    if not args.interactive:
-                        reports = SimpleQueue()
-                    threading.Thread(
-                        target=serve, args=(reader, writer, os.path.abspath(lord), temporary, reports), daemon=True,
-                    ).start()
-                    qemu += ["-chardev", f"pipe,id=lord,path={serial}", "-serial", "chardev:lord"]
-                if args.interactive:
-                    return subprocess.run(qemu).returncode
-                with subprocess.Popen(qemu, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
+        with relay as (serial, reports):
+            command = qemu + serial
+            if args.interactive:
+                return subprocess.run(command).returncode
+            with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
+                try:
+                    check(Console(process), reports, args.generate)
+                finally:
+                    process.terminate()
                     try:
-                        check(Console(process), reports, args.generate)
-                    finally:
-                        process.terminate()
-                        try:
-                            process.wait(timeout=3)
-                        except subprocess.TimeoutExpired:
-                            process.kill()
+                        process.wait(timeout=3)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
     except (OSError, RuntimeError) as error:
         parser.exit(1, f"{error}\n")
 

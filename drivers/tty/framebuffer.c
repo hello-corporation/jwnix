@@ -19,8 +19,8 @@ void framebuffer_init(volatile u32 *pixels, u32 width, u32 height, u32 stride, b
     screen.width = width;
     screen.height = height;
     screen.stride = stride;
-    u32 scale_x = width / (VGA_WIDTH * FONT_WIDTH);
-    u32 scale_y = height / (VGA_HEIGHT * FONT_HEIGHT);
+    u32 scale_x = width / (TTY_COLS * FONT_WIDTH);
+    u32 scale_y = height / (TTY_ROWS * FONT_HEIGHT);
     screen.scale = scale_x < scale_y ? scale_x : scale_y;
 
     for (u32 i = 0; i < 16; i++) {
@@ -43,12 +43,12 @@ void framebuffer_clear(void)
 void framebuffer_scroll(void)
 {
     u32 height = FONT_HEIGHT * screen.scale;
-    u32 width = VGA_WIDTH * FONT_WIDTH * screen.scale;
+    u32 width = TTY_COLS * FONT_WIDTH * screen.scale;
     size_t offset = (size_t)height * screen.stride;
-    for (u32 y = 0; y < VGA_HEIGHT * height; y++) {
+    for (u32 y = 0; y < TTY_ROWS * height; y++) {
         volatile u32 *line = screen.pixels + (size_t)y * screen.stride;
         for (u32 x = 0; x < width; x++)
-            line[x] = y < (VGA_HEIGHT - 1) * height ? line[offset + x] : 0;
+            line[x] = y < (TTY_ROWS - 1) * height ? line[offset + x] : 0;
     }
 }
 

@@ -16,6 +16,7 @@ int clear(int argc, char **argv);
 int vi_main(int argc, char **argv);
 int assemble(int argc, char **argv);
 int compile(int argc, char **argv);
+int compile_file(const char *input, const char *output);
 int lord(int argc, char **argv);
 int universe(int argc, char **argv);
 int make_main(int argc, char **argv);

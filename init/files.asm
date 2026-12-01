@@ -1,17 +1,20 @@
 section .rodata
-global etc_hostname, etc_motd, etc_path, etc_worlds, nsh_source, nsh_makefile, nsh_gen
+global rootfs_files
 
-etc_hostname: incbin "etc/hostname"
-              db 0
-etc_motd:     incbin "etc/motd"
-              db 0
-etc_path:     incbin "etc/path"
-              db 0
-etc_worlds:   incbin "etc/worlds"
-              db 0
-nsh_source:   incbin "src/nsh/src/main.c"
-              db 0
-nsh_makefile: incbin "src/nsh/Makefile"
-              db 0
-nsh_gen:      incbin "src/nsh/gen"
-              db 0
+; Each record is a terminated guest path, a byte count, and the file data.
+%macro file 2
+    db %1, 0
+    dd %%end - %%data
+%%data: incbin %2
+%%end:
+%endmacro
+
+rootfs_files:
+    file "/etc/hostname", "etc/hostname"
+    file "/etc/motd", "etc/motd"
+    file "/etc/path", "etc/path"
+    file "/etc/worlds", "etc/worlds"
+    file "/src/nsh/src/main.c", "usr/src/nsh/src/main.c"
+    file "/src/nsh/Makefile", "usr/src/nsh/Makefile"
+    file "/src/nsh/gen", "usr/src/nsh/gen"
+    db 0
