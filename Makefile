@@ -62,12 +62,12 @@ MACHINE = qemu-system-x86_64 # standard modern non-fruity laptop hardware
 OPTIONS	= 					 # none for now
 
 # software
-CC 			= cc		# compiler
-AS 			= nasm		# assembler
-LD			= ld		# linker
+CC      = cc       # compiler
+AS      = nasm     # assembler
+LD      = ld       # linker
 
-OBJCOPY		= objcopy	# binary surgery
-MKISOFS 	= mkisofs	# bootable iso
+OBJCOPY = objcopy  # binary surgery
+MKISOFS = mkisofs  # bootable iso
 
 # C PP
 CPPFLAGS += -Iinclude -Ikernel -Idrivers
