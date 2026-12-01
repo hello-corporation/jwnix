@@ -1,0 +1,98 @@
+.TH SH 1 "" JWNIX
+.SH NAME
+sh \- command interpreter
+.SH SYNOPSIS
+.B sh
+.RI [ file ]
+.br
+.B sh \-c
+.I command
+.SH DESCRIPTION
+Sh reads commands from
+.I file
+or from the standard input.
+With
+.BR \-c ,
+it executes the given command string.
+A terminal input is prompted with
+.BR @ .
+.PP
+A newline or
+.B ;
+ends a command.
+.B |
+and
+.B ^
+connect the output of one command to the input of the next.
+.BR < ,
+.BR > ,
+and
+.B >>
+read from, replace, and append to files, respectively.
+Redirections may appear anywhere in a command.
+.PP
+Single quotes preserve the characters inside them.
+Outside single quotes a backslash can quote a character.
+In double quotes it can quote a double quote, backslash, dollar sign,
+or backquote.
+.B $PATH
+and
+.B $\&{PATH}
+expand outside single quotes.
+A
+.B #
+at the start of a word begins a comment.
+.PP
+Commands containing a slash are looked up by pathname.
+Other commands are searched for in
+.BR PATH .
+A command consisting of
+.BI PATH= value
+or
+.BI "export PATH=" value
+sets the search path for the current shell and its children.
+A standalone
+.B cd
+or
+.B chdir
+changes the shell's directory.
+.PP
+Tab completes commands and pathnames.
+It extends a common prefix or lists the possible names.
+After
+.B cd
+or
+.B chdir
+it completes directories.
+Ctrl-L clears the screen and redraws the line.
+Ctrl-U erases the line.
+Ctrl-C discards it.
+Ctrl-D ends input.
+.PP
+Sh returns the status of the last command in the last pipeline.
+A line holds up to 511 bytes.
+A command holds up to 16 words, including its name.
+A pipeline holds up to seven commands, subject to available tasks.
+.SH FILES
+.TP
+.I /bin/sh
+The installed launcher, built from
+.IR /src/nsh/src/main.c .
+.TP
+.I /lib/sh/core
+The linked command interpreter called by the launcher.
+.TP
+.I /etc/path
+The initial search path, read on each new console session.
+.SH EXAMPLE
+.nf
+cd /tmp
+echo hello > letter
+echo again >> letter
+cat < letter | cat
+.fi
+.SH "SEE ALSO"
+.BR cd (1),
+.BR make (1),
+.BR tty (4),
+.BR path (5)

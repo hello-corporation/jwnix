@@ -1,0 +1,66 @@
+.TH BOOT 8 "" JWNIX
+.SH NAME
+boot \- build and start jwnix
+.SH DESCRIPTION
+Build on x86-64 Linux with GNU Make, GCC with
+.B \-Oz
+and link-time optimization, GNU binutils, and NASM.
+The ISO build also requires mtools and
+.B mkisofs
+from cdrtools.
+Select a different
+.B mkisofs
+executable with
+.BR MKISOFS .
+.TP
+.B make bin
+Build the 1.44 MiB BIOS floppy image,
+.IR jasonwnix .
+.TP
+.B make iso
+Build the BIOS and 64-bit UEFI image,
+.IR jasonwnix.iso .
+It boots from CD or DVD, or from a USB drive written in raw image mode.
+UEFI needs Secure Boot disabled and a 32-bit RGB or BGR GOP framebuffer
+of at least 640 by 400 pixels.
+.TP
+.B make qemu
+Boot the floppy in QEMU.
+.TP
+.B make run
+Boot the ISO in QEMU.
+This is the default when make is run without a target.
+.PP
+.B QEMU
+selects the emulator and
+.B QEMUFLAGS
+adds arguments to these boot targets.
+With
+.BR \-nographic ,
+press Ctrl-A, then X to leave QEMU.
+.SH CHECKS
+The following targets use Python 3 and QEMU.
+.TP
+.B make smoke
+Check the console through COM1, including shell editing, pipes,
+command lookup, and rebuilding and replacing
+.IR /bin/sh .
+.TP
+.B make smoke-lord
+Also check the response from a host
+.BR lord (1)
+relay on COM2.
+.TP
+.B make smoke-gen
+Also generate new C with the relay and install the result.
+.TP
+.B make run-lord
+Open an interactive console with the COM2 relay.
+Set
+.B LORD
+to select the host executable for the relay targets.
+.SH "SEE ALSO"
+.BR lord (1),
+.BR make (1),
+.BR tty (4),
+.BR jwnix (7)

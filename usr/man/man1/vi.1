@@ -1,0 +1,60 @@
+.TH VI 1 "" JWNIX
+.SH NAME
+vi \- edit a file on the terminal
+.SH SYNOPSIS
+.B vi
+.RI [ file ]
+.SH DESCRIPTION
+Vi opens
+.I file
+or starts with an empty buffer.
+It starts in normal mode.
+Escape returns from insert mode to normal mode.
+Both standard input and standard output must be the terminal.
+.TP
+.B h j k l
+Move left, down, up, and right.
+The arrow keys also move.
+.TP
+.B 0 $
+Move to the beginning or end of the line.
+.TP
+.B gg G
+Go to the first or last line.
+.TP
+.B i a I A
+Insert before or after the cursor, or at the beginning or end of the line.
+.TP
+.B o O
+Open a line below or above the current line and enter insert mode.
+.TP
+.B x dd
+Delete a character or a line.
+.TP
+.B :w
+Write the buffer.
+Supply a filename to write to that file and adopt its name.
+.TP
+.B :wq
+Write as with
+.B :w
+and quit.
+.TP
+.B :q
+Quit when the buffer has no unsaved changes.
+.TP
+.B :q!
+Quit and discard changes.
+.PP
+Press Return to enter a colon command.
+.SH EXAMPLE
+Run
+.BR "vi /tmp/notes" ,
+press
+.BR i ,
+and type.
+Press Escape, type
+.BR :wq ,
+and press Return.
+.SH "SEE ALSO"
+.BR tty (4)

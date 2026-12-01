@@ -1,0 +1,28 @@
+.TH LORD 1 "" JWNIX
+.SH NAME
+lord \- send a text prompt through COM2
+.SH SYNOPSIS
+.B lord
+.SH DESCRIPTION
+Lord reads one prompt of 1 to 8192 bytes from the standard input.
+It sends the prompt through COM2 and returns the host command's
+standard output, standard error, and exit status.
+The relay can return up to 8192 bytes of each stream.
+.PP
+The command needs a host relay.
+.B "make run-lord"
+starts one with QEMU.
+Set
+.B LORD
+on the host to select the executable.
+The relay runs it in a temporary directory with
+.B "\-\-permission text"
+and supplies the prompt on its standard input.
+The host supplies provider authentication.
+.SH EXAMPLE
+.nf
+echo 'Reply with hello' | lord
+.fi
+.SH "SEE ALSO"
+.BR make (1),
+.BR boot (8)

@@ -1,0 +1,63 @@
+.TH MAKE 1 "" JWNIX
+.SH NAME
+make \- run rules from a Makefile
+.SH SYNOPSIS
+.B make
+.RI [ target " ...]"
+.SH DESCRIPTION
+Make reads
+.I Makefile
+in the working directory.
+A rule contains one target, a colon, and optional prerequisites.
+Recipe lines begin with a tab.
+A leading
+.B @
+keeps a recipe from being printed.
+Each recipe line runs in its own
+.BR "sh \-c" .
+.PP
+Make visits prerequisites before running the target's recipes.
+Each rule runs once per invocation, regardless of whether the target file
+exists.
+A prerequisite without a rule must already exist.
+A failing recipe stops the build.
+With no target, make uses the first rule.
+Blank lines, comments outside recipes, and
+.B .PHONY
+declarations are accepted.
+.SH FILES
+.TP
+.I /src/nsh/Makefile
+The rules for the shell launcher.
+In this directory the default rule,
+.BR dst ,
+builds
+.IR dst/bin/sh .
+.B make install
+copies it to
+.IR /bin/sh .
+The next console session or explicit invocation of
+.B sh
+uses that file.
+.TP
+.I /src/nsh/gen
+The input to
+.BR "make src" .
+The
+.BR lord (1)
+relay returns C source.
+Make checks it with
+.BR cc (1)
+before copying it to
+.IR src/main.c .
+.SH EXAMPLE
+.nf
+cd /src/nsh
+vi src/main.c
+make install
+sh
+.fi
+.SH "SEE ALSO"
+.BR cc (1),
+.BR lord (1),
+.BR sh (1)

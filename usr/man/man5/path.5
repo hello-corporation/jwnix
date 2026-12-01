@@ -1,0 +1,28 @@
+.TH PATH 5 "" JWNIX
+.SH NAME
+path \- initial command search path
+.SH DESCRIPTION
+.I /etc/path
+lists absolute directories, one per line, in search order.
+Empty lines and lines starting with
+.B #
+are ignored.
+A colon is reserved for separating directories in the shell's
+.B PATH
+value.
+An empty segment in that value means the working directory.
+.PP
+The console reads this file each time it starts a shell.
+It uses
+.I /bin
+if the file is missing or invalid.
+Changes made with
+.B PATH=
+apply to the current shell and its children.
+.SH EXAMPLE
+.nf
+/tmp/bin
+/bin
+.fi
+.SH "SEE ALSO"
+.BR sh (1)

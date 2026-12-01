@@ -1,0 +1,64 @@
+.TH JWNIX 7 "" JWNIX
+.SH NAME
+jwnix \- overview of the system
+.SH DESCRIPTION
+Jwnix is a small x86-64 system with a Unix command interpreter,
+a memory filesystem, and its own assembler and C compiler.
+.PP
+The BIOS and UEFI entry points in
+.I arch/x86/boot
+set up the display and pass an executable memory area to
+.IR init/main.c .
+The kernel installs the interrupt table.
+The boot filesystem is built from directories and linked commands in
+.I init/rootfs.c
+and file contents listed in
+.IR init/files.asm .
+Files and configuration edits live in RAM until reboot.
+.PP
+The console prints
+.I /etc/motd
+and starts
+.IR /bin/sh .
+The boot code compiles this launcher from
+.IR /src/nsh/src/main.c .
+It runs the linked interpreter at
+.IR /lib/sh/core .
+The console starts another shell when the current one exits.
+.PP
+Tasks share one address space.
+The scheduler switches stacks when tasks wait for children, pipe data,
+pipe space, or terminal input.
+A child inherits the working directory, command search path, and three
+standard streams.
+Each task has its own native executable slot.
+.PP
+There are eight task slots, 64 filesystem entries including the root,
+and 12 descriptors per task.
+A filename component holds up to 31 bytes.
+A file holds up to 8192 bytes.
+A pipe holds up to 512 bytes at a time.
+.SH SOURCE
+.TP
+.I arch/x86
+Boot, interrupt entry, and stack switching.
+.TP
+.I drivers/tty
+Keyboard, serial ports, display, and line input.
+.TP
+.I fs
+Pathnames, inodes, descriptors, and pipes.
+.TP
+.I init
+Boot filesystem and console startup.
+.TP
+.I kernel
+Tasks, command loading, and system call dispatch.
+.TP
+.I usr/src
+Guest commands and the rebuildable shell launcher.
+.SH "SEE ALSO"
+.BR sh (1),
+.BR syscall (2),
+.BR tty (4),
+.BR boot (8)

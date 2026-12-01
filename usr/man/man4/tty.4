@@ -1,0 +1,47 @@
+.TH TTY 4 "" JWNIX
+.SH NAME
+tty \- console terminal
+.SH DESCRIPTION
+Standard input, output, and error start on the console.
+It uses a PS/2 keyboard and an 80-column, 25-row display.
+COM1 carries the same session at 115200 baud, 8 data bits, no parity,
+and one stop bit, with ANSI cursor and arrow-key sequences.
+.PP
+A read collects an edited line.
+Backspace erases a character and Ctrl-D ends input.
+A terminal
+.B ioctl
+accepts the following requests.
+.TP
+.B TTY_KEY
+Wait for a raw character or arrow key.
+Return the character or one of
+.BR KEY_UP ,
+.BR KEY_DOWN ,
+.BR KEY_LEFT ,
+or
+.BR KEY_RIGHT .
+.TP
+.B TTY_SIZE
+Fill a
+.B struct tty_size
+with the row and column counts.
+.TP
+.B TTY_MOVE
+Move to the row and column in a
+.BR "struct tty_cursor" .
+Rows and columns start at zero.
+.TP
+.B TTY_ERASE
+Erase from the cursor to the end of the line.
+.TP
+.B TTY_CLEAR
+Clear the screen and return the cursor to the upper left.
+.PP
+Requests other than
+.B TTY_KEY
+return zero on success.
+.SH "SEE ALSO"
+.BR sh (1),
+.BR vi (1),
+.BR syscall (2)

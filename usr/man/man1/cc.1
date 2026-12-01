@@ -1,0 +1,48 @@
+.TH CC 1 "" JWNIX
+.SH NAME
+cc \- compile a small C program
+.SH SYNOPSIS
+.B cc
+.RB [ \-o
+.IR file ]
+.I source
+.SH DESCRIPTION
+Cc translates one
+.B int main()
+or
+.B int main(void)
+into a jwnix executable.
+It accepts up to 16 local integers, assignments, return statements,
+character and integer constants, parentheses, and
+.BR + ,
+.BR \- ,
+and
+.BR * .
+Falling through the end returns zero.
+.PP
+.BI puts( string )
+writes a string literal and a newline.
+.BI putchar( expression )
+writes the low byte of an integer.
+.BI run( string )
+is an integer expression that runs the named command
+with the caller's arguments and standard streams.
+It yields that command's exit status.
+.PP
+Source is limited to 4096 bytes.
+A source name of
+.B \-
+reads the standard input.
+The default output file is
+.IR a.out .
+.SH EXAMPLE
+.nf
+echo 'int main() { puts("hello from C"); return 0; }' > hello.c
+cc hello.c
+\&./a.out
+.fi
+.SH "SEE ALSO"
+.BR as (1),
+.BR make (1),
+.BR syscall (2),
+.BR a.out (5)

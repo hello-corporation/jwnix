@@ -1,0 +1,127 @@
+.TH SYSCALL 2 "" JWNIX
+.SH NAME
+syscall \- enter the kernel from a native program
+.SH SYNOPSIS
+.B int 0x80
+.SH DESCRIPTION
+Put the call number in
+.B eax
+and the arguments in
+.BR rdi ,
+.BR rsi ,
+and
+.BR rdx .
+The result is returned in
+.BR rax .
+The other general-purpose registers are preserved.
+Unknown calls and failed file operations return \-1.
+.TP
+.B 0 read(fd, buffer, count)
+Read up to
+.I count
+bytes.
+Return the number read, or zero at end of file.
+.TP
+.B 1 write(fd, buffer, count)
+Write bytes and return the number written.
+.TP
+.B 2 open(path, mode)
+Return a descriptor with an initial offset of zero.
+.B O_READ
+opens an existing file for reading.
+.B O_WRITE
+creates or truncates a file.
+.B O_APPEND
+creates a file if necessary and appends each write to its end.
+.B O_UPDATE
+opens an existing file for reading and writing.
+.TP
+.B 3 close(fd)
+Release a descriptor and return zero.
+.TP
+.B 4 stat(path, info)
+Return zero and fill
+.B struct stat
+with a type and size.
+.TP
+.B 5 fstat(fd, info)
+Like
+.BR stat ,
+using an open descriptor.
+.TP
+.B 8 lseek(fd, offset, whence)
+Set and return the byte offset in a regular file.
+.BR SEEK_SET ,
+.BR SEEK_CUR ,
+and
+.B SEEK_END
+take offsets from the start, current offset, and end.
+.TP
+.B 16 ioctl(fd, request, arg)
+Control the terminal as described in
+.BR tty (4).
+.TP
+.B 22 pipe(ends)
+Return zero and fill a two-element integer array with the read
+and write descriptors, in that order.
+An empty pipe waits for bytes or the last writer to close.
+A full pipe waits for space or the last reader to close.
+.TP
+.B 32 dup(fd)
+Return a new descriptor sharing the same open file and offset.
+.TP
+.B 33 dup2(fd, target)
+Replace
+.I target
+with a copy of
+.I fd
+and return
+.IR target .
+.TP
+.B 39 getpid()
+Return the current task ID.
+.TP
+.B 59 run(path)
+Run a command with the caller's arguments and standard streams.
+Names without a slash are searched for in
+.BR PATH .
+A linked command runs in the current task.
+A native executable runs in another task while the caller waits.
+Return the command's exit status, or 1 with a diagnostic if it cannot run.
+.TP
+.B 60 exit(status)
+End the current task with the given status.
+.TP
+.B 77 ftruncate(fd, length)
+Resize a writable file and return zero.
+Extensions are filled with zero bytes.
+The descriptor's offset is preserved.
+.TP
+.B 78 readdir(fd, entry)
+Read the next entry from an open directory.
+Return 1 and fill
+.B struct dirent
+with a name and type, or return zero at the end.
+.TP
+.B 79 getcwd(buffer, size)
+Copy the absolute working directory and return its length including
+the terminating NUL.
+.TP
+.B 80 chdir(path)
+Set the working directory and return zero.
+.TP
+.B 83 mkdir(path)
+Create a directory and return zero.
+.TP
+.B 84 rmdir(path)
+Remove an empty, unused directory and return zero.
+.TP
+.B 87 unlink(path)
+Remove the name of a regular file and return zero.
+.SH FILES
+.I include/syscall.h
+contains the numbers, modes, and data structures.
+.SH "SEE ALSO"
+.BR tty (4),
+.BR a.out (5),
+.BR jwnix (7)
