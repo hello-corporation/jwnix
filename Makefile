@@ -57,17 +57,38 @@
 # ibid
 .DELETE_ON_ERROR:
 
+# make is great but it's also insane in some ways
+# for example, it *keeps* the spaces before the #
+# if you want to add a comment on some line, like
+# we wanted to below, but those *break make*...so
+# we have to do this# ugly thing that I'll do for
+# a few lines before giving up and not doing that
+# ...cuz ew
+
  # hardware
-MACHINE = qemu-system-x86_64 # standard modern non-fruity laptop hardware
-OPTIONS	= 					 # none for now
+QEMU ?= qemu-system-x86_64# standard modern non-fruity laptop hardware (ew!...)
+QOPT ?= $(QEMUFLAGS)# none for now (this is that ugly no spaces before #thing.)
 
-# software
-CC      = cc       # compiler
-AS      = nasm     # assembler
-LD      = ld       # linker
+# compiler! :^)
+CC = cc
 
-OBJCOPY = objcopy  # binary surgery
-MKISOFS = mkisofs  # bootable iso
+# assembler! :o :|
+AS = nasm
+
+# linker! :D
+LD = ld
+
+# exercise for the non-tired reader:
+# find two ways to read the faces
+# in those 3 comments as w||ds
+# hint: ignoring punctuation
+# hint: vertically kids!
+# ... l||d gɔd eu f$@ŋ
+# ... k兒s didn't l耳n
+# ... 𒀭 一θŋ
+
+OBJCOPY = objcopy# binary surgery
+MKISOFS = mkisofs# bootable iso
 
 # C PP
 CPPFLAGS += -Iinclude -Ikernel -Idrivers
