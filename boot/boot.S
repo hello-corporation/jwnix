@@ -1,5 +1,6 @@
 .intel_syntax noprefix
 #include "serial.inc"
+#include "workspace.inc"
 
 /* BIOS begins in real mode with the boot drive in DL. */
 .section .boot, "ax"
@@ -11,7 +12,7 @@ boot_start:
     mov ds, ax
     mov es, ax
     mov ss, ax
-    mov sp, 0x7c00
+    mov esp, 0x7c00
     push dx                    /* BIOS boot drive */
     uart_init
     mov si, offset boot_message
@@ -20,9 +21,21 @@ boot_start:
     sti
 
     mov si, offset disk_packet
+    push dx
+    mov ah, 0x42
+    int 0x13
+    pop dx
+    jc disk_error
+    cmp word ptr [disk_tail + 2], 0
+    je disk_loaded
+    mov si, offset disk_tail
     mov ah, 0x42
     int 0x13
     jc disk_error
+disk_loaded:
+    mov si, offset workspace_image16
+    mov cx, offset workspace_size16
+    workspace16 STAGE_BOOT
     ljmp 0, _start
 
 disk_error:
@@ -40,8 +53,12 @@ boot_message:
 .balign 4
 disk_packet:
     .byte 16, 0
-    .word kernel_sectors, _start, 0
+    .word kernel_first_sectors, _start, 0
     .quad 1
+disk_tail:
+    .byte 16, 0
+    .word kernel_tail_sectors, 0, 0x1000
+    .quad kernel_tail_lba
 .org 510
     .word 0xaa55
 
@@ -52,6 +69,9 @@ _start:
     cli
     mov si, offset real_mode_message
     uart_puts
+    mov si, offset workspace_image16
+    mov cx, offset workspace_size16
+    workspace16 STAGE_REAL
     in al, 0x92
     or al, 2
     and al, 0xfe
@@ -73,6 +93,17 @@ protected_mode:
 
     mov esi, offset protected_message
     uart_puts
+    mov esp, workspace_address + 0xfff0
+    mov esi, offset workspace_image32
+    mov edi, workspace_address
+    mov ecx, offset workspace_size32
+    rep movsb
+    sub esp, 12
+    push STAGE_PROTECTED
+    mov eax, workspace_address
+    call eax
+    add esp, 16
+
     xor eax, eax
     mov edi, offset bss_start
     mov ecx, offset bss_end
@@ -116,6 +147,17 @@ gdt:
 gdtr:
     .word gdtr - gdt - 1
     .long gdt
+
+.section .rodata.workspace16, "a"
+    .word workspace_size16      /* Read by the reset ROM before copying. */
+workspace_image16:
+    .incbin ".build/workspace16.bin"
+.set workspace_size16, . - workspace_image16
+
+.section .rodata.workspace32, "a"
+workspace_image32:
+    .incbin ".build/workspace32.bin"
+.set workspace_size32, . - workspace_image32
 
 .section .text
 .global switch_stack, restart_stack, int80, trap

@@ -1,10 +1,11 @@
 .intel_syntax noprefix
 #include "serial.inc"
+#include "workspace.inc"
 .code16
 .text
 rom:
     .word 0xaa55
-    .byte 1                    /* One 512-byte block, including checksum. */
+    .byte (rom_end - rom) / 512
     pushf
     pusha
     push ds
@@ -13,6 +14,9 @@ rom:
     uart_init
     mov si, offset message - rom
     uart_puts
+    mov si, offset workspace_image - rom
+    mov cx, offset workspace_end - workspace_image
+    workspace16 STAGE_OPTION
     pop ds
     popa
     popf
@@ -20,4 +24,9 @@ rom:
 
 message:
     .asciz "hello from the SeaBIOS option ROM\r\n"
-.org 511                       /* The build appends the checksum byte. */
+workspace_image:
+    .incbin ".build/workspace16.bin"
+workspace_end:
+    .byte 0                    /* Reserve the last byte for the checksum. */
+    .balign 512, 0
+rom_end:

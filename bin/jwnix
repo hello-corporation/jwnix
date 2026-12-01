@@ -11,6 +11,8 @@ Boot jwnix or run its EFI demo in QEMU.
   -b, --boot NAME        disk, embedded (kernel built into ROM), or efi (demo)
   -o, --option-rom NAME  none (default) or hello (SeaBIOS only)
   -d, --display MODE     tty in this terminal (default) or gui in a GTK window
+      --workspace STAGE  Pause in Shaddai at boot, option, reset, real,
+                         protected, long, efi, or all stages on the path
       --ovmf FILE        Use this x64 OVMF code image with --firmware ovmf
       --lord             Connect the host lord command to the kernel's COM2
   -r, --rev REV          Build a Git revision from a jwnix source checkout
@@ -25,12 +27,15 @@ Boot paths
   OVMF -> EFI demo -> return to OVMF or shut down
 
   The default is SeaBIOS + disk. Spelling out either firmware or boot
-  selects the matching option for the other. The SeaBIOS option ROM prints
-  a hello before the disk boots. The EFI demo prints and waits for a key.
+  selects the matching option for the other. The SeaBIOS option ROM runs
+  before the disk boots. The EFI demo prints and waits for a key when
+  the workspace is skipped.
 
 Exit at any stage with Ctrl-A then x in tty mode, or close the GUI window.
 Type shutdown at the jwnix prompt. In the EFI demo, Esc shuts down the VM
 and any other key returns to OVMF.
+In Shaddai, use Alt+1/2/3 for Files, Editor, and Terminal. F10 or Ctrl+Q
+leaves the workspace. The jwnix shell also accepts shaddai [PATH].
 
 QEMU selects the QEMU executable. OVMF can name the firmware image and
 LORD can select the relay executable on the host.
@@ -38,6 +43,7 @@ LORD can select the relay executable on the host.
 Examples
   jwnix --option-rom hello
   jwnix --firmware rom --display gui
+  jwnix --option-rom hello --workspace all
   jwnix --boot efi --ovmf /path/to/OVMF_CODE.fd
 EOF
 }
@@ -47,7 +53,7 @@ die() {
     exit 2
 }
 
-firmware= boot= display=tty option_rom=none ovmf= rev= lord=0
+firmware= boot= display=tty option_rom=none ovmf= rev= workspace= lord=0
 while (($#)); do
     opt=${1%%=*}
     case $1 in
@@ -56,7 +62,7 @@ while (($#)); do
         --) shift; break ;;
     esac
     case $opt in
-        -f|--firmware|-b|--boot|-o|--option-rom|-d|--display|--ovmf|-r|--rev)
+        -f|--firmware|-b|--boot|-o|--option-rom|-d|--display|--ovmf|-r|--rev|--workspace)
             if [[ $1 == *=* ]]; then
                 value=${1#*=}
             else
@@ -75,6 +81,7 @@ while (($#)); do
         -d|--display) display=$value ;;
         --ovmf) ovmf=$value ;;
         -r|--rev) rev=$value ;;
+        --workspace) workspace=$value ;;
     esac
     shift
 done
@@ -102,6 +109,15 @@ case $option_rom in
 esac
 [[ -z $ovmf || $firmware == ovmf ]] || die '--ovmf requires OVMF firmware'
 [[ $lord == 0 || $boot != efi ]] || die '--lord requires a jwnix kernel boot'
+case $workspace in
+    ''|all) ;;
+    option) [[ $option_rom == hello ]] || die '--workspace option requires --option-rom hello' ;;
+    boot) [[ $boot == disk ]] || die '--workspace boot requires BIOS disk boot' ;;
+    reset) [[ $boot == embedded ]] || die '--workspace reset requires the jwnix reset ROM' ;;
+    real|protected|long) [[ $boot != efi ]] || die "--workspace $workspace requires a jwnix kernel boot" ;;
+    efi) [[ $boot == efi ]] || die '--workspace efi requires OVMF firmware' ;;
+    *) die "unknown workspace stage '$workspace' (see --help)" ;;
+esac
 
 case $display in
     tty) console=(-display none -serial mon:stdio); quit='Press Ctrl-A then x' ;;
@@ -190,6 +206,9 @@ if [[ $option_rom == hello ]]; then
 fi
 if [[ $boot != efi ]]; then
     args+=(-device isa-debug-exit,iobase=0xf4,iosize=1)
+fi
+if [[ -n $workspace ]]; then
+    args+=(-fw_cfg "name=opt/jwnix/workspace,string=$workspace")
 fi
 
 printf 'jwnix: starting QEMU with %s firmware, %s boot, %s display\n' "$firmware_name" "$boot" "$display"

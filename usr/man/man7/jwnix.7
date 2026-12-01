@@ -27,6 +27,16 @@ A filename component holds up to 31 bytes.
 A file holds up to 8192 bytes.
 A pipe holds up to 512 bytes at a time.
 Files live in RAM.
+.SH TTY WORKSPACE
+The
+.B shaddai
+command opens a file browser, Vim-key editor, terminal, and key guide.
+Use
+.B jwnix --workspace all
+to enter the same interface at each stage on the chosen QEMU boot path.
+The firmware workspace has session-local files and a small command prompt.
+The kernel workspace uses the guest filesystem and shell.
+F10 resumes the boot or returns to the caller.
 .SH SOURCE
 .TP
 .I boot
@@ -36,7 +46,10 @@ The boot sector, the mode switch, and the assembly entries.
 The first filesystem and task.
 .TP
 .I kernel
-Task switching, loading, system calls, and the serial terminal.
+Task switching, loading, system calls, and the kernel workspace backend.
+.TP
+.I lib
+The shared serial terminal and freestanding utilities.
 .TP
 .I fs
 Path lookup, descriptors, and pipes.

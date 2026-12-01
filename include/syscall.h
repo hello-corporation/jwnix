@@ -28,7 +28,8 @@ struct dirent {
 };
 
 enum { TTY_KEY, TTY_SIZE, TTY_MOVE, TTY_ERASE, TTY_CLEAR };
-enum { KEY_UP = 256, KEY_DOWN, KEY_LEFT, KEY_RIGHT };
+enum { KEY_UP = 256, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_F1, KEY_F10,
+       KEY_ALT_1, KEY_ALT_2, KEY_ALT_3 };
 
 struct tty_size {
     int rows, cols;

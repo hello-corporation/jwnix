@@ -1,3 +1,4 @@
+#include <stdint.h>
 #include <string.h>
 #include <unix.h>
 
@@ -14,7 +15,7 @@ void *memmove(void *dst, const void *src, size_t count)
 {
     u8 *out = dst;
     const u8 *in = src;
-    if ((u64)out <= (u64)in) {
+    if ((uintptr_t)out <= (uintptr_t)in) {
         while (count--)
             *out++ = *in++;
     } else {

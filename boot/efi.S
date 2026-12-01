@@ -1,10 +1,18 @@
 .intel_syntax noprefix
+#include <firmware.h>
 .text
 .global efi_main
 efi_main:
     push rbx
+    push rdi                   /* Preserve the EFI ABI's nonvolatile registers. */
+    push rsi
     sub rsp, 48                /* x64 EFI shadow space and two locals. */
     mov rbx, rdx               /* EFI_SYSTEM_TABLE */
+    mov edi, STAGE_EFI
+    call firmware_workspace
+    test eax, eax
+    jnz returned
+
     mov rcx, [rbx + 64]        /* ConOut */
     lea rdx, [rip + message]
     call [rcx + 8]             /* OutputString */
@@ -34,8 +42,13 @@ efi_main:
     xor r8d, r8d
     xor r9d, r9d
     call [rax + 104]           /* ResetSystem */
+    jmp done
+returned:
+    xor eax, eax               /* EFI_SUCCESS. */
 done:
     add rsp, 48
+    pop rsi
+    pop rdi
     pop rbx
     ret
 

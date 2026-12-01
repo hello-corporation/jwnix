@@ -1,6 +1,10 @@
 #include <string.h>
-#include <task.h>
 #include <tty.h>
+
+static void (*terminal_idle)(void);
+static int pending, line_end, line_pos;
+static bool eof;
+static u8 line[LINE_BYTES];
 
 static void outb(u16 port, u8 value)
 {
@@ -40,9 +44,13 @@ void uart_put(u16 port, u8 c)
     outb(port, c);
 }
 
-void terminal_init(void)
+bool terminal_init(void (*idle)(void))
 {
-    uart_init(COM1);
+    terminal_idle = idle;
+    pending = -1;
+    line_end = line_pos = 0;
+    eof = false;
+    return uart_init(COM1);
 }
 
 void terminal_writestring(const char *str)
@@ -80,26 +88,41 @@ static int next_byte(void)
 
 static int tty_key(void)
 {
-    static int pending = -1;
     int c = pending;
     pending = -1;
     while (c < 0) {
         c = uart_get(COM1);
-        if (c < 0)
-            task_yield();
+        if (c < 0) {
+            if (terminal_idle)
+                terminal_idle();
+            else
+                asm volatile("pause");
+        }
     }
     if (c != 27)
         return c;
 
     int next = next_byte();
+    if (next >= '1' && next <= '3')
+        return KEY_ALT_1 + next - '1';
     if (next != '[' && next != 'O') {
         pending = next;
         return c;
     }
 
     int end = next_byte();
-    for (int i = 0; i < 8 && end >= ' ' && end < '@'; i++)
+    if (next == '[' && end == '[')
+        return next_byte() == 'A' ? KEY_F1 : 0;
+    unsigned parameter = 0;
+    for (int i = 0; i < 8 && end >= ' ' && end < '@'; i++) {
+        if (end >= '0' && end <= '9')
+            parameter = parameter * 10 + end - '0';
         end = next_byte();
+    }
+    if (end == 'P' || (end == '~' && parameter == 11))
+        return KEY_F1;
+    if (end == '~' && parameter == 21)
+        return KEY_F10;
     static const int arrows[] = { KEY_UP, KEY_DOWN, KEY_RIGHT, KEY_LEFT };
     return end >= 'A' && end <= 'D' ? arrows[end - 'A'] : 0;
 }
@@ -138,11 +161,8 @@ int terminal_ioctl(int request, void *arg)
 
 int terminal_read(void *data, int count)
 {
-    static u8 line[LINE_BYTES];
-    static int end, pos;
-    static bool eof;
-    if (pos == end && !eof) {
-        pos = end = 0;
+    if (line_pos == line_end && !eof) {
+        line_pos = line_end = 0;
         for (;;) {
             int c = tty_key();
             if (c == 4) {
@@ -151,32 +171,32 @@ int terminal_read(void *data, int count)
             }
             if (c == 3) {
                 terminal_writestring("^C\r\n");
-                end = 0;
-                line[end++] = '\n';
+                line[0] = '\n';
+                line_end = 1;
                 break;
             }
             if (c == '\r' || c == '\n') {
-                line[end++] = '\n';
+                line[line_end++] = '\n';
                 terminal_putchar('\n');
                 break;
             }
             if (c == '\b' || c == 127 || c == 21) {
-                int keep = c == 21 || !end ? 0 : end - 1;
-                while (end > keep) {
-                    end--;
+                int keep = c == 21 || !line_end ? 0 : line_end - 1;
+                while (line_end > keep) {
+                    line_end--;
                     terminal_putchar('\b');
                 }
-            } else if ((c == '\t' || (c >= ' ' && c <= '~')) && end < (int)sizeof line - 1) {
-                line[end++] = c == '\t' ? ' ' : c;
-                terminal_putchar(line[end - 1]);
+            } else if ((c == '\t' || (c >= ' ' && c <= '~')) && line_end < (int)sizeof line - 1) {
+                line[line_end++] = c == '\t' ? ' ' : c;
+                terminal_putchar(line[line_end - 1]);
             }
         }
     }
-    if (count > end - pos)
-        count = end - pos;
+    if (count > line_end - line_pos)
+        count = line_end - line_pos;
     if (!count)
         eof = false;
-    memcpy(data, line + pos, count);
-    pos += count;
+    memcpy(data, line + line_pos, count);
+    line_pos += count;
     return count;
 }

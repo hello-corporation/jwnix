@@ -7,34 +7,43 @@ import sys
 import time
 
 
-def check(vm):
-    pending = b""
+class Console:
+    def __init__(self, vm):
+        self.vm = vm
+        self.pending = b""
 
-    def reply():
-        nonlocal pending
-        deadline = time.monotonic() + 5
-        while b"@ " not in pending:
+    def expect(self, marker):
+        deadline = time.monotonic() + 10
+        while marker not in self.pending:
             remaining = deadline - time.monotonic()
-            if remaining <= 0 or not select.select([vm.stdout], [], [], remaining)[0]:
-                raise RuntimeError(f"guest stopped responding: {pending!r}")
-            data = os.read(vm.stdout.fileno(), 4096)
+            if remaining <= 0 or not select.select([self.vm.stdout], [], [], remaining)[0]:
+                raise RuntimeError(f"waiting for {marker!r}: {self.pending[-500:]!r}")
+            data = os.read(self.vm.stdout.fileno(), 4096)
             if not data:
-                raise RuntimeError(f"QEMU closed its console: {pending!r}")
-            pending += data.replace(b"\r", b"")
-        body, pending = pending.split(b"@ ", 1)
+                raise RuntimeError(f"QEMU closed its console: {self.pending[-500:]!r}")
+            self.pending += data.replace(b"\r", b"")
+        body, self.pending = self.pending.split(marker, 1)
         return body
 
-    def send(data):
-        vm.stdin.write(data)
-        vm.stdin.flush()
+    def send(self, data):
+        self.vm.stdin.write(data)
+        self.vm.stdin.flush()
 
-    def command(line, expected=b""):
-        send(line + b"\n")
-        body = reply()
+    def command(self, line, expected=b"", prompt=b"@ "):
+        self.send(line + b"\n")
+        body = self.expect(prompt)
         if body != line + b"\n" + expected:
             raise RuntimeError(f"{line!r}: unexpected console output {body!r}")
 
-    startup = reply()
+    def exit(self, keys):
+        self.send(keys)
+        self.vm.communicate(timeout=5)
+        if self.vm.returncode != 0:
+            raise RuntimeError("QEMU did not exit cleanly")
+
+
+def check(console):
+    startup = console.expect(b"@ ")
     if not startup.endswith(
         b"hello from the 16-bit kernel entry\n"
         b"hello from 32-bit protected mode\n"
@@ -44,34 +53,159 @@ def check(vm):
         b"jwnix: interactive shell ready. Type shutdown to exit QEMU.\n"
     ):
         raise RuntimeError(f"unexpected startup output: {startup!r}")
-    command(b"cd /tmp")
+    console.command(b"cd /tmp")
     line = b"0123456789" * 32
-    command(b"echo " + line + b" > stream")
-    command(b"echo " + line + b" >> stream")
-    command(b"cat < stream | cat | cat", (line + b"\n") * 2)
+    console.command(b"echo " + line + b" > stream")
+    console.command(b"echo " + line + b" >> stream")
+    console.command(b"cat < stream | cat | cat", (line + b"\n") * 2)
 
-    command(b"echo old-longer-content > edited")
-    send(b"vi edited\nddipass-vi\x1b:wq\n")
-    reply()
-    command(b"cat edited", b"pass-vi\n")
+    console.command(b"echo old-longer-content > edited")
+    console.send(b"vi edited\nddipass-vi\x1b:wq\n")
+    console.expect(b"@ ")
+    console.command(b"cat edited", b"pass-vi\n")
 
-    command(b"""echo 'int main() { return exec("echo"); }' > demo.c""")
-    command(b"cc demo.c -o demo")
-    command(b"./demo pass-exec | cat", b"pass-exec\n")
-    command(b"exec echo pass-init", b"pass-init\n")
-    command(b"pwd", b"/\n")
-    send(b"shutdown\n")
-    if vm.wait(timeout=5) != 0:
-        raise RuntimeError("jwnix did not shut down cleanly")
+    console.command(b"""echo 'int main() { return exec("echo"); }' > demo.c""")
+    console.command(b"cc demo.c -o demo")
+    console.command(b"./demo pass-exec | cat", b"pass-exec\n")
+    console.command(b"exec echo pass-init", b"pass-init\n")
+    console.command(b"pwd", b"/\n")
+    console.exit(b"shutdown\n")
 
 
-with subprocess.Popen(
-    sys.argv[1:], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-    start_new_session=True,
-) as vm:
-    try:
-        check(vm)
-    finally:
-        if vm.poll() is None:
-            os.killpg(vm.pid, signal.SIGTERM)
-print("jwnix: boot, pipes, vi, cc, exec, init, and shutdown passed")
+FILES = b"\x1b[7mFiles\x1b[0m"
+EDITOR = b"\x1b[7mEditor\x1b[0m"
+FILE_HINT = b"Left or h Parent"
+F10 = b"\x1b[21~"
+
+
+def check_help(console, label):
+    console.expect(label)
+    console.expect(FILE_HINT)
+    console.send(b"\x1bOP")  # F1
+    console.expect(b"F1 Help   Esc Back")
+    console.send(b"\x1b")
+    console.expect(FILES)
+    console.expect(FILE_HINT)
+
+
+def edit_file(console, path, text, leave_directory=False):
+    console.expect(EDITOR)
+    console.expect(path + b"\x1b[K")
+    console.send(b"i" + text)
+    console.expect(text + b"\x1b[K")
+    console.send(b"\x1b1")  # Alt+1
+    console.expect(FILES)
+    console.expect(FILE_HINT)
+    if leave_directory:
+        console.send(b"h")
+        console.expect(b"\x1b[3;1H/\x1b[K")
+        console.expect(FILE_HINT)
+    console.send(b"\x1b2")  # Alt+2
+    console.expect(EDITOR)
+    console.expect(text + b"\x1b[K")
+    console.expect(b"-- INSERT -- " + path + b" [+]")
+    console.send(b"\x1b:w\n")
+    console.expect(b"Written")
+
+
+def check_firmware(console, label):
+    check_help(console, label)
+    console.send(b"\x1b[Bj\n")  # Down, j, Enter selects notes.
+    edit_file(console, b"/notes", b"firmware")
+    console.send(b"\x1b3")  # Alt+3
+    console.expect(b"fw> ")
+    console.command(b"stage", label + b"\n", prompt=b"fw> ")
+    console.command(b"cat /notes", b"firmware\n", prompt=b"fw> ")
+    console.send(b"\x04")
+    console.expect(EDITOR)
+    console.expect(b"firmware\x1b[K")
+    console.send(F10)
+
+
+def check_long_mode(console):
+    check_help(console, b"x86-64 long mode")
+    console.send(b"jjj\n")  # /tmp is the third entry after the parent.
+    console.expect(b"\x1b[3;1H/tmp\x1b[K")
+    console.expect(FILE_HINT)
+    console.send(b"\x1b3")
+    console.expect(b"@ ")
+    console.command(b"pwd", b"/tmp\n")
+    console.command(b"echo > scratch")
+    console.send(b"\x04")
+    console.expect(b"  scratch\x1b[K")
+    console.expect(FILE_HINT)
+    console.send(b"j\n")
+    edit_file(console, b"/tmp/scratch", b"kernel", leave_directory=True)
+    console.send(b"\x1b3")
+    console.expect(b"@ ")
+    console.command(b"cat /tmp/scratch | cat", b"kernel\n")
+    console.send(b"\x04")
+    console.expect(EDITOR)
+    console.expect(b"kernel\x1b[K")
+
+    console.send(b"a!")
+    console.expect(b"kernel!\x1b[K")
+    console.send(F10)
+    console.expect(b"Discard unsaved changes? y/N")
+    console.send(b"n")
+    console.expect(EDITOR)
+    console.expect(b"kernel!\x1b[K")
+    console.send(F10)
+    console.expect(b"Discard unsaved changes? y/N")
+    console.send(b"y")
+    console.expect(b"@ ")
+
+    console.send(b"shaddai /tmp/scratch\n")
+    console.expect(EDITOR)
+    console.expect(b"kernel\x1b[K")
+    console.send(b"\x11")  # Ctrl+Q
+    console.expect(b"@ ")
+    console.exit(b"shutdown\n")
+
+
+def run(args, check_console):
+    with subprocess.Popen(
+        args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        start_new_session=True,
+    ) as vm:
+        try:
+            check_console(Console(vm))
+        finally:
+            if vm.poll() is None:
+                os.killpg(vm.pid, signal.SIGTERM)
+
+
+def check_workspaces(launcher, qemu_args):
+    real_and_protected = (
+        b"Kernel entry / x86 real mode",
+        b"Kernel entry / x86 protected mode",
+    )
+    for flags, stages in (
+        (["--option-rom", "hello"], (
+            b"SeaBIOS option ROM / x86 real mode",
+            b"BIOS boot sector / x86 real mode",
+            *real_and_protected,
+        )),
+        (["--firmware", "rom"], (b"jwnix reset ROM / x86 real mode", *real_and_protected)),
+    ):
+        def check_path(console):
+            for stage in stages:
+                check_firmware(console, stage)
+            check_long_mode(console)
+
+        run([launcher, "--workspace", "all", *flags, *qemu_args], check_path)
+
+    def check_efi(console):
+        check_firmware(console, b"UEFI application / x86-64 long mode")
+        console.expect(b"Boot Manager")
+        console.exit(b"\x01x")  # QEMU console escape
+
+    run([launcher, "--workspace", "all", "--firmware", "ovmf", *qemu_args], check_efi)
+    print("jwnix: Shaddai Files, Editor, Terminal, Help, and handoffs passed at all seven stages")
+
+
+if sys.argv[1] == "--workspace":
+    check_workspaces(sys.argv[2], sys.argv[3:])
+else:
+    run(sys.argv[1:], check)
+    print("jwnix: boot, pipes, vi, cc, exec, init, and shutdown passed")

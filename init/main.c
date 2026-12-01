@@ -1,3 +1,4 @@
+#include <firmware.h>
 #include <ramfs.h>
 #include <task.h>
 #include <tty.h>
@@ -7,6 +8,7 @@ _Noreturn void kernel_trap(void);
 
 int sh_main(int argc, char **argv);
 int vi_main(int argc, char **argv);
+int shaddai_main(int argc, char **argv);
 int compile(int argc, char **argv);
 int lord(int argc, char **argv);
 int ls(int argc, char **argv);
@@ -43,6 +45,7 @@ static void rootfs(void)
     } commands[] = {
         { "/bin/sh",   sh_main },
         { "/bin/vi",   vi_main },
+        { "/bin/shaddai", shaddai_main },
         { "/bin/cc",   compile },
         { "/bin/lord", lord },
         { "/bin/ls",   ls },
@@ -82,7 +85,7 @@ static void run(char **argv)
 
 _Noreturn void start_kernel(void)
 {
-    terminal_init();
+    terminal_init(task_yield);
     terminal_writestring("hello from the 64-bit kernel\r\n");
     idt_init();
     task_init();
@@ -91,6 +94,10 @@ _Noreturn void start_kernel(void)
     terminal_writestring("jwnix: init is running /etc/rc\r\n");
     char *rc[] = { "sh", "/etc/rc", 0 };
     run(rc);
+    if (workspace_requested("long")) {
+        char *workspace[] = { "shaddai", 0 };
+        run(workspace);
+    }
     terminal_writestring("jwnix: interactive shell ready. Type shutdown to exit QEMU.\r\n");
     char *sh[] = { "sh", 0 };
     for (;;)

@@ -52,6 +52,14 @@ _jwnix() {
             esac
             ;;
         -d|--display) choices='tty gui' ;;
+        --workspace)
+            case $firmware/$boot in
+                ovmf/*|*/efi) choices='efi all' ;;
+                rom/*|*/embedded) choices='reset real protected long all' ;;
+                seabios/*|*/disk) choices='boot option real protected long all' ;;
+                *) choices='boot option reset real protected long efi all' ;;
+            esac
+            ;;
         --ovmf)
             compopt -o filenames 2>/dev/null || :
             mapfile -t COMPREPLY < <(compgen -f -- "$cur")
@@ -64,7 +72,7 @@ _jwnix() {
             done < <(printf 'HEAD\n'; git for-each-ref --format='%(refname:short)' refs/heads refs/tags 2>/dev/null)
             ;;
         *)
-            choices='-f --firmware -b --boot -o --option-rom -d --display -r --rev -h --help --'
+            choices='-f --firmware -b --boot -o --option-rom -d --display --workspace -r --rev -h --help --'
             case $firmware/$boot in
                 ovmf/*|*/efi) choices+=' --ovmf' ;;
                 seabios/*|rom/*|*/disk|*/embedded) choices+=' --lord' ;;

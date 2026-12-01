@@ -40,7 +40,7 @@ From a checkout, `bin/jwnix` builds the selected image and runs it.
 | Command | First hello |
 | --- | --- |
 | `jwnix` | SeaBIOS hands off to the 16-bit BIOS disk boot sector. |
-| `jwnix --option-rom hello` | SeaBIOS calls a 512-byte jwnix option ROM before booting the disk. |
+| `jwnix --option-rom hello` | SeaBIOS calls the jwnix option ROM before booting the disk. |
 | `jwnix --firmware rom --boot embedded` | QEMU starts in a 64 KiB jwnix reset ROM. The ROM copies the kernel into RAM and starts it without a disk. |
 | `jwnix --firmware ovmf --boot efi` | OVMF loads `BOOTX64.EFI`. Esc shuts down QEMU. Any other key returns to OVMF. |
 
@@ -52,6 +52,45 @@ Use `--display gui` to open the serial console in a GTK-enabled QEMU.
 For EFI, supply `--ovmf /path/to/OVMF_CODE.fd` if the launcher cannot
 find an x64 OVMF image. See `jwnix --help` for the boot graph and all
 options.
+
+## Open the TTY workspace
+
+Enter `shaddai [PATH]` at the guest shell to browse a directory or edit a
+file. Choose a startup point with `--workspace STAGE`.
+
+```sh
+jwnix --workspace protected
+jwnix --option-rom hello --workspace all
+jwnix --firmware rom --workspace all
+jwnix --firmware ovmf --workspace efi
+```
+
+| Stage | Where it opens |
+| --- | --- |
+| `option` | SeaBIOS option ROM in real mode, with `--option-rom hello` |
+| `boot` | BIOS disk boot sector in real mode |
+| `reset` | jwnix reset ROM in real mode, with `--firmware rom` |
+| `real` | 16-bit kernel entry |
+| `protected` | 32-bit protected-mode kernel entry |
+| `long` | 64-bit kernel after `/etc/rc` |
+| `efi` | x64 UEFI application, with `--firmware ovmf` |
+| `all` | Each stage on the selected path, in boot order |
+
+Alt+1 opens Files, Alt+2 returns to the Vim-key Editor, and Alt+3 opens
+Terminal in the Files directory. Use arrows or `j/k` to browse and Enter
+to open an entry. F1 opens Help. Ctrl+D returns from Terminal. F10 or
+Ctrl+Q resumes the boot, returns to the guest shell, or returns to OVMF
+from EFI.
+
+Before kernel init, Files contains `README` and a writable `notes` file
+in RAM for the current session. Terminal offers commands such as `stage`,
+`ls`, and `cat`. After init, Files and Editor work on the guest filesystem
+and Terminal runs `/bin/sh`, including pipes and redirects.
+
+The same C workspace, editor, and serial terminal sources are built for
+16-bit real mode, 32-bit protected mode, the 64-bit kernel, and x64 UEFI.
+Run `make smoke-workspace` with QEMU and OVMF to exercise the interface and
+handoffs on all three boot paths.
 
 ## Ask a model
 
