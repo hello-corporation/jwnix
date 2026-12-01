@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import os
 import select
+import signal
 import subprocess
 import sys
 import time
@@ -33,8 +34,16 @@ def check(vm):
         if body != line + b"\n" + expected:
             raise RuntimeError(f"{line!r}: unexpected console output {body!r}")
 
-    if reply() != b"jwnix\n":
-        raise RuntimeError("guest did not run /etc/rc")
+    startup = reply()
+    if not startup.endswith(
+        b"hello from the 16-bit kernel entry\n"
+        b"hello from 32-bit protected mode\n"
+        b"hello from the 64-bit kernel\n"
+        b"jwnix: init is running /etc/rc\n"
+        b"jwnix: /etc/rc created /tmp\n"
+        b"jwnix: interactive shell ready. Type shutdown to exit QEMU.\n"
+    ):
+        raise RuntimeError(f"unexpected startup output: {startup!r}")
     command(b"cd /tmp")
     line = b"0123456789" * 32
     command(b"echo " + line + b" > stream")
@@ -51,13 +60,18 @@ def check(vm):
     command(b"./demo pass-exec | cat", b"pass-exec\n")
     command(b"exec echo pass-init", b"pass-init\n")
     command(b"pwd", b"/\n")
+    send(b"shutdown\n")
+    if vm.wait(timeout=5) != 0:
+        raise RuntimeError("jwnix did not shut down cleanly")
 
 
 with subprocess.Popen(
     sys.argv[1:], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    start_new_session=True,
 ) as vm:
     try:
         check(vm)
     finally:
-        vm.terminate()
-print("jwnix: boot, pipes, vi, cc, exec, and init passed")
+        if vm.poll() is None:
+            os.killpg(vm.pid, signal.SIGTERM)
+print("jwnix: boot, pipes, vi, cc, exec, init, and shutdown passed")

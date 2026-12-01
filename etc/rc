@@ -1,2 +1,2 @@
 mkdir /tmp
-echo jwnix
+echo 'jwnix: /etc/rc created /tmp'

@@ -1,4 +1,5 @@
 .intel_syntax noprefix
+#include "serial.inc"
 
 /* BIOS begins in real mode with the boot drive in DL. */
 .section .boot, "ax"
@@ -11,7 +12,11 @@ boot_start:
     mov es, ax
     mov ss, ax
     mov sp, 0x7c00
-    cld
+    push dx                    /* BIOS boot drive */
+    uart_init
+    mov si, offset boot_message
+    uart_puts
+    pop dx
     sti
 
     mov si, offset disk_packet
@@ -22,21 +27,16 @@ boot_start:
 
 disk_error:
     mov si, offset disk_message
-    mov ax, 0x0e00
-    xor bx, bx
-1:
-    lodsb
-    test al, al
-    jz 2f
-    int 0x10
-    jmp 1b
-2:
+    uart_puts
     cli
+1:
     hlt
-    jmp 2b
+    jmp 1b
 
 disk_message:
-    .asciz "Disk read error"
+    .asciz "jwnix: BIOS disk read failed\r\n"
+boot_message:
+    .asciz "hello from the BIOS boot sector\r\n"
 .balign 4
 disk_packet:
     .byte 16, 0
@@ -50,6 +50,8 @@ disk_packet:
 .global _start
 _start:
     cli
+    mov si, offset real_mode_message
+    uart_puts
     in al, 0x92
     or al, 2
     and al, 0xfe
@@ -69,7 +71,8 @@ protected_mode:
     mov fs, ax
     mov gs, ax
 
-    cld
+    mov esi, offset protected_message
+    uart_puts
     xor eax, eax
     mov edi, offset bss_start
     mov ecx, offset bss_end
@@ -98,6 +101,11 @@ protected_mode:
 long_mode:
     mov esp, 0x7c00
     call start_kernel
+
+real_mode_message:
+    .asciz "hello from the 16-bit kernel entry\r\n"
+protected_message:
+    .asciz "hello from 32-bit protected mode\r\n"
 
 .balign 8
 gdt:

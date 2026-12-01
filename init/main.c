@@ -21,6 +21,20 @@ int clear(int argc, char **argv);
 
 extern const char _binary_etc_rc_start[], _binary_etc_rc_end[];
 
+static int shutdown(int argc, char **argv)
+{
+    if (argc != 1)
+        return error(argv[0], "usage: shutdown");
+    u8 device;
+    asm volatile("inb $0xf4, %0" : "=a"(device));
+    if (device != 0)
+        return error(argv[0], "start QEMU with the jwnix launcher");
+    terminal_writestring("jwnix: shutting down\r\n");
+    asm volatile("outb %0, $0xf4" : : "a"((u8)0x10));
+    for (;;)
+        asm volatile("hlt");
+}
+
 static void rootfs(void)
 {
     static const struct {
@@ -40,6 +54,7 @@ static void rootfs(void)
         { "/bin/mkdir", makedir },
         { "/bin/rmdir", removedir },
         { "/bin/clear", clear },
+        { "/bin/shutdown", shutdown },
     };
 
     ramfs_init();
@@ -68,12 +83,15 @@ static void run(char **argv)
 _Noreturn void start_kernel(void)
 {
     terminal_init();
+    terminal_writestring("hello from the 64-bit kernel\r\n");
     idt_init();
     task_init();
     rootfs();
 
+    terminal_writestring("jwnix: init is running /etc/rc\r\n");
     char *rc[] = { "sh", "/etc/rc", 0 };
     run(rc);
+    terminal_writestring("jwnix: interactive shell ready. Type shutdown to exit QEMU.\r\n");
     char *sh[] = { "sh", 0 };
     for (;;)
         run(sh);

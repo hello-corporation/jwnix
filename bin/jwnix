@@ -1,0 +1,208 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+    cat <<'EOF'
+Usage: jwnix [OPTIONS] [-- QEMU-ARG ...]
+
+Boot jwnix or run its EFI demo in QEMU.
+
+  -f, --firmware NAME    seabios, rom (jwnix reset ROM), or ovmf (x64 UEFI)
+  -b, --boot NAME        disk, embedded (kernel built into ROM), or efi (demo)
+  -o, --option-rom NAME  none (default) or hello (SeaBIOS only)
+  -d, --display MODE     tty in this terminal (default) or gui in a GTK window
+      --ovmf FILE        Use this x64 OVMF code image with --firmware ovmf
+      --lord             Connect the host lord command to the kernel's COM2
+  -r, --rev REV          Build a Git revision from a jwnix source checkout
+  -h, --help             Show this help
+      --                Pass the remaining arguments directly to QEMU
+
+Boot paths
+
+  SeaBIOS +-----------------------+
+          `-> hello option ROM ---+-> BIOS disk -+
+  jwnix reset ROM -> embedded kernel ------------+-> kernel -> init -> shell
+  OVMF -> EFI demo -> return to OVMF or shut down
+
+  The default is SeaBIOS + disk. Spelling out either firmware or boot
+  selects the matching option for the other. The SeaBIOS option ROM prints
+  a hello before the disk boots. The EFI demo prints and waits for a key.
+
+Exit at any stage with Ctrl-A then x in tty mode, or close the GUI window.
+Type shutdown at the jwnix prompt. In the EFI demo, Esc shuts down the VM
+and any other key returns to OVMF.
+
+QEMU selects the QEMU executable. OVMF can name the firmware image and
+LORD can select the relay executable on the host.
+
+Examples
+  jwnix --option-rom hello
+  jwnix --firmware rom --display gui
+  jwnix --boot efi --ovmf /path/to/OVMF_CODE.fd
+EOF
+}
+
+die() {
+    printf 'jwnix: %s\n' "$*" >&2
+    exit 2
+}
+
+firmware= boot= display=tty option_rom=none ovmf= rev= lord=0
+while (($#)); do
+    opt=${1%%=*}
+    case $1 in
+        -h|--help) usage; exit 0 ;;
+        --lord) lord=1; shift; continue ;;
+        --) shift; break ;;
+    esac
+    case $opt in
+        -f|--firmware|-b|--boot|-o|--option-rom|-d|--display|--ovmf|-r|--rev)
+            if [[ $1 == *=* ]]; then
+                value=${1#*=}
+            else
+                [[ $# -ge 2 && $2 != -* ]] || die "$opt needs a value"
+                value=$2
+                shift
+            fi
+            [[ -n $value ]] || die "$opt needs a value"
+            ;;
+        *) die "unknown argument '$1' (see --help)" ;;
+    esac
+    case $opt in
+        -f|--firmware) firmware=$value ;;
+        -b|--boot) boot=$value ;;
+        -o|--option-rom) option_rom=$value ;;
+        -d|--display) display=$value ;;
+        --ovmf) ovmf=$value ;;
+        -r|--rev) rev=$value ;;
+    esac
+    shift
+done
+
+case $boot in
+    '') ;;
+    disk) firmware=${firmware:-seabios} ;;
+    embedded) firmware=${firmware:-rom} ;;
+    efi) firmware=${firmware:-ovmf} ;;
+    *) die "unknown boot path '$boot' (use disk, embedded, or efi)" ;;
+esac
+firmware=${firmware:-seabios}
+case $firmware in
+    seabios) expected_boot=disk; firmware_name=SeaBIOS ;;
+    rom) expected_boot=embedded; firmware_name='jwnix reset ROM' ;;
+    ovmf) expected_boot=efi; firmware_name=OVMF ;;
+    *) die "unknown firmware '$firmware' (use seabios, rom, or ovmf)" ;;
+esac
+boot=${boot:-$expected_boot}
+[[ $boot == "$expected_boot" ]] || die "$firmware firmware requires --boot $expected_boot"
+case $option_rom in
+    none) ;;
+    hello) [[ $firmware == seabios ]] || die '--option-rom hello requires SeaBIOS' ;;
+    *) die "unknown option ROM '$option_rom' (use none or hello)" ;;
+esac
+[[ -z $ovmf || $firmware == ovmf ]] || die '--ovmf requires OVMF firmware'
+[[ $lord == 0 || $boot != efi ]] || die '--lord requires a jwnix kernel boot'
+
+case $display in
+    tty) console=(-display none -serial mon:stdio); quit='Press Ctrl-A then x' ;;
+    gui) console=(-display gtk -serial vc -monitor none); quit='Close the QEMU window' ;;
+    *) die "unknown display '$display' (use tty or gui)" ;;
+esac
+
+qemu=$(command -v "${QEMU:-qemu-system-x86_64}") || die "QEMU executable not found: ${QEMU:-qemu-system-x86_64}"
+if [[ $firmware == ovmf ]]; then
+    ovmf=${ovmf:-${OVMF:-}}
+    if [[ -z $ovmf ]]; then
+        for candidate in "${qemu%/*}/../share/qemu/edk2-x86_64-code.fd" \
+            /usr/share/qemu/edk2-x86_64-code.fd /usr/share/OVMF/OVMF_CODE_4M.fd \
+            /usr/share/OVMF/OVMF_CODE.fd; do
+            if [[ -r $candidate ]]; then
+                ovmf=$candidate
+                break
+            fi
+        done
+    fi
+    [[ -n $ovmf && -r $ovmf ]] || die 'x64 OVMF code image not found (use --ovmf FILE)'
+fi
+
+script=$(readlink -f -- "${BASH_SOURCE[0]}")
+prefix=${script%/*/*}
+checkout=
+if [[ -f $prefix/boot/boot.ld && -f $prefix/Makefile ]]; then
+    checkout=$prefix
+fi
+if [[ -n $rev || $boot == disk ]]; then
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+fi
+if [[ -n $rev ]]; then
+    git_tree=$(git -C "${checkout:-.}" rev-parse --show-toplevel 2>/dev/null) ||
+        die '--rev requires a jwnix Git checkout'
+    [[ -f $git_tree/boot/boot.ld ]] || die '--rev requires a jwnix Git checkout'
+    commit=$(git -C "$git_tree" rev-parse --verify --end-of-options "$rev^{commit}") ||
+        die "invalid revision '$rev'"
+    checkout=$work/source
+    mkdir -- "$checkout"
+    git -C "$git_tree" archive "$commit" | tar -xf - -C "$checkout"
+fi
+
+data=$prefix/share/jwnix
+disk=$data/jwnix.img
+relay=$data/relay
+if [[ -n $checkout ]]; then
+    data=$checkout/.build
+    disk=$checkout/jwnix.img
+    relay=$checkout/bin/relay
+    case $boot in
+        disk) targets=(jwnix.img) ;;
+        embedded) targets=(.build/jwnix.rom) ;;
+        efi) targets=(.build/efi/EFI/BOOT/BOOTX64.EFI) ;;
+    esac
+    if [[ $option_rom == hello ]]; then
+        targets+=(.build/jwnix-option.rom)
+    fi
+    make -s --no-print-directory -C "$checkout" "${targets[@]}"
+fi
+
+# The disk carries only the loader and kernel. The filesystem lives in RAM.
+args=(-nic none -vga none "${console[@]}")
+case $boot in
+    disk)
+        [[ -r $disk ]] || die "boot disk not found: $disk"
+        # SeaBIOS boots this small image as IDE, which QEMU opens read/write.
+        install -m600 "$disk" "$work/jwnix.img"
+        args+=(-drive "if=ide,format=raw,file=${work//,/,,}/jwnix.img")
+        ;;
+    embedded)
+        [[ -r $data/jwnix.rom ]] || die "reset ROM not found: $data/jwnix.rom"
+        args+=(-bios "$data/jwnix.rom")
+        ;;
+    efi)
+        [[ -r $data/efi/EFI/BOOT/BOOTX64.EFI ]] || die "EFI app not found under $data/efi"
+        args+=(-machine q35 -boot order=c
+            -drive "if=pflash,format=raw,readonly=on,file=${ovmf//,/,,}"
+            -drive "if=virtio,format=raw,readonly=on,file=fat:ro:${data//,/,,}/efi")
+        ;;
+esac
+if [[ $option_rom == hello ]]; then
+    [[ -r $data/jwnix-option.rom ]] || die "option ROM not found: $data/jwnix-option.rom"
+    args+=(-option-rom "${data//,/,,}/jwnix-option.rom")
+fi
+if [[ $boot != efi ]]; then
+    args+=(-device isa-debug-exit,iobase=0xf4,iosize=1)
+fi
+
+printf 'jwnix: starting QEMU with %s firmware, %s boot, %s display\n' "$firmware_name" "$boot" "$display"
+printf 'jwnix: %s to exit QEMU at any stage.\n' "$quit"
+command=("$qemu" "${args[@]}" "$@")
+if ((lord)); then
+    printf 'jwnix: connecting the host lord relay to COM2\n'
+    command=("$relay" "${command[@]}")
+fi
+status=0
+"${command[@]}" || status=$?
+# The guest writes 0x10 to isa-debug-exit, which reports (0x10 << 1) | 1.
+if [[ $boot != efi && $status == 33 ]]; then
+    status=0
+fi
+exit "$status"
