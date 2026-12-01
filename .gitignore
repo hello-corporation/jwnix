@@ -5,3 +5,5 @@ jasonwnix
 /tags
 /.build/
 /jwnix.tar.gz
+/Documentation/history/toybox/
+/scripts/qemu/__pycache__/

@@ -1,4 +1,4 @@
-#include <stdlib.h>
+#include <string.h>
 #include <unix.h>
 
 int print(int fd, const char *s)

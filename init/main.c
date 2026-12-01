@@ -50,6 +50,11 @@ _Noreturn void start_kernel(void *programs, bool graphics)
     char *motd[] = { "cat", "/etc/motd", 0 };
     cat(2, motd);
     char *argv[] = { "sh", 0 };
-    for (;;)
-        sh_main(1, argv);
+    for (;;) {
+        sh_load_path();
+        if (command_at("/bin", "sh"))
+            exec_path("/bin/sh", 1, argv);
+        else
+            sh_main(1, argv);
+    }
 }

@@ -1,8 +1,7 @@
-#include <stdlib.h>
+#include <string.h>
 #include <terminal.h>
 #include <unix.h>
 
-#define INODES 64
 #define FILES 32
 #define FDS 12
 #define PIPE_BYTES 512
@@ -38,10 +37,12 @@ struct task {
     void *sp;
     int argc, state, status;
     char **argv;
+    const char *exec_name;
+    char path[PATH_BYTES];
     u64 stack[2048] __attribute__((aligned(16)));
 };
 
-static struct inode inodes[INODES], *bin;
+static struct inode inodes[INODES];
 static struct pipe pipes[TASKS - 1];
 static struct file files[FILES], tty;
 static struct task tasks[TASKS], *current;
@@ -528,18 +529,91 @@ int write(int fd, const void *data, int count)
     return count;
 }
 
-static int exec(int argc, char **argv)
+const char *getpath(void)
 {
-    struct inode *node = lookup(argv[0], false, false);
+    return current->path;
+}
+
+int setpath(const char *value)
+{
+    size_t len = strlen(value);
+    if (len >= sizeof current->path)
+        return -1;
+    memcpy(current->path, value, len + 1);
+    return 0;
+}
+
+bool nextpath(const char **next, char dir[PATH_BYTES])
+{
+    if (!*next)
+        return false;
+    const char *start = *next, *end = start;
+    while (*end && *end != ':')
+        end++;
+    size_t len = end - start;
+    if (len)
+        memcpy(dir, start, len);
+    else
+        dir[len++] = '.';
+    dir[len] = 0;
+    *next = *end ? end + 1 : 0;
+    return true;
+}
+
+static bool executable(const struct inode *node)
+{
+    return node && !node->directory &&
+           (node->command || (node->size > AOUT_HEADER &&
+                              !memcmp(node->data, AOUT, AOUT_HEADER)));
+}
+
+static struct inode *command_node(const char *dir, const char *name)
+{
+    struct inode *parent = lookup(dir, false, false);
+    return parent && parent->directory ? child(parent, name, strlen(name)) : 0;
+}
+
+bool command_at(const char *dir, const char *name)
+{
+    return executable(command_node(dir, name));
+}
+
+static struct inode *find_command(const char *name, bool *found)
+{
+    struct inode *node = 0;
+    *found = false;
+    if (!name || !*name)
+        return 0;
+    const char *end = name;
+    while (*end && *end != '/')
+        end++;
+    if (*end) {
+        node = lookup(name, false, false);
+        *found = node != 0;
+    } else {
+        char dir[PATH_BYTES];
+        const char *next = getpath();
+        while (nextpath(&next, dir)) {
+            node = command_node(dir, name);
+            *found |= node != 0;
+            if (executable(node))
+                break;
+        }
+    }
+    return executable(node) ? node : 0;
+}
+
+int exec_path(const char *path, int argc, char **argv)
+{
+    bool found;
+    struct inode *node = find_command(path, &found);
     if (!node)
-        node = child(bin, argv[0], strlen(argv[0]));
-    if (!node)
-        return error(argv[0], "not found");
+        return error(path, found ? "cannot execute" : "not found");
     if (node->command)
         return node->command(argc, argv);
-    if (node->size <= AOUT_HEADER || memcmp(node->data, AOUT, AOUT_HEADER))
-        return error(argv[0], "cannot execute");
 
+    current->argc = argc;
+    current->argv = argv;
     u8 *code = programs + (current - tasks) * FILE_BYTES;
     memcpy(code, node->data + AOUT_HEADER, node->size - AOUT_HEADER);
     return ((int (*)(int, char **))code)(argc, argv);
@@ -557,10 +631,10 @@ static _Noreturn void task_exit(int status)
 
 static _Noreturn void task_start(void)
 {
-    task_exit(exec(current->argc, current->argv));
+    task_exit(exec_path(current->exec_name, current->argc, current->argv));
 }
 
-int spawn(int argc, char **argv, int in, int out)
+static int spawn_path(const char *path, int argc, char **argv, int in, int out)
 {
     struct file *input = get(in), *output = get(out), *errors = get(2);
     if (!input || !output || !errors)
@@ -579,6 +653,8 @@ int spawn(int argc, char **argv, int in, int out)
         task->cwd = current->cwd;
         task->argc = argc;
         task->argv = argv;
+        task->exec_name = path;
+        memcpy(task->path, current->path, strlen(current->path) + 1);
         task->fd[0] = input;
         task->fd[1] = output;
         task->fd[2] = errors;
@@ -588,6 +664,11 @@ int spawn(int argc, char **argv, int in, int out)
         return pid;
     }
     return -1;
+}
+
+int spawn(int argc, char **argv, int in, int out)
+{
+    return spawn_path(argv[0], argc, argv, in, out);
 }
 
 /* The shell may discard a pipeline before its first yield. */
@@ -610,6 +691,21 @@ int wait(int pid)
     return task->status;
 }
 
+static int run(const char *path)
+{
+    bool found;
+    struct inode *node = find_command(path, &found);
+    if (!node)
+        return error(path ? path : "run", found ? "cannot execute" : "not found");
+    if (node->command)
+        return node->command(current->argc, current->argv);
+    /* A native child needs a separate image while its caller waits. */
+    int pid = spawn_path(path, current->argc, current->argv, 0, 1);
+    if (pid < 0)
+        return error(path, "no room for task");
+    return wait(pid);
+}
+
 long system_call(u32 call, long a, long b, long c)
 {
     switch (call) {
@@ -625,6 +721,7 @@ long system_call(u32 call, long a, long b, long c)
     case SYS_DUP: return dup(a);
     case SYS_DUP2: return dup2(a, b);
     case SYS_GETPID: return current - tasks;
+    case SYS_RUN: return run((const char *)a);
     case SYS_EXIT: task_exit(a);
     case SYS_FTRUNCATE: return ftruncate(a, b);
     case SYS_READDIR: return readdir(a, (struct dirent *)b);
@@ -642,7 +739,8 @@ static void command(const char *path, int (*run)(int, char **))
     lookup(path, true, false)->command = run;
 }
 
-extern const char etc_hostname[], etc_motd[];
+extern const char etc_hostname[], etc_motd[], etc_path[], etc_worlds[], nsh_source[];
+extern const char nsh_makefile[], nsh_gen[];
 
 static void seed_file(const char *path, const char *contents)
 {
@@ -661,15 +759,28 @@ void unix_init(void *code)
     inodes[0].directory = true;
     current->cwd = inodes;
     current->state = READY;
+    setpath("/bin");
     tty.refs = 3;
     for (int fd = 0; fd < 3; fd++)
         current->fd[fd] = &tty;
-    bin = lookup("/bin", true, true);
+    mkdir("/bin");
     mkdir("/tmp");
     mkdir("/etc");
+    mkdir("/lib");
+    mkdir("/lib/sh");
+    mkdir("/src");
+    mkdir("/src/nsh");
+    mkdir("/src/nsh/src");
+    mkdir("/src/nsh/dst");
+    mkdir("/src/nsh/dst/bin");
     seed_file("/etc/hostname", etc_hostname);
     seed_file("/etc/motd", etc_motd);
-    command("/bin/sh", sh_main);
+    seed_file("/etc/path", etc_path);
+    seed_file("/etc/worlds", etc_worlds);
+    seed_file("/src/nsh/src/main.c", nsh_source);
+    seed_file("/src/nsh/Makefile", nsh_makefile);
+    seed_file("/src/nsh/gen", nsh_gen);
+    command("/lib/sh/core", sh_main);
     command("/bin/ls", ls);
     command("/bin/cat", cat);
     command("/bin/rm", rm);
@@ -683,4 +794,11 @@ void unix_init(void *code)
     command("/bin/vi", vi_main);
     command("/bin/as", assemble);
     command("/bin/cc", compile);
+    command("/bin/lord", lord);
+    command("/bin/universe", universe);
+    command("/bin/world", universe);
+    command("/bin/place", universe);
+    command("/bin/name", universe);
+    command("/bin/make", make_main);
+    compile_file("/src/nsh/src/main.c", "/bin/sh");
 }

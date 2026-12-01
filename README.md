@@ -22,7 +22,8 @@ Enjoy! :)
 
 ## Build and boot
 
-On x86-64 Linux, install GNU Make, GCC, GNU binutils, NASM, and QEMU.
+On x86-64 Linux, install GNU Make, GCC with `-Oz` support, GNU binutils, NASM,
+and QEMU.
 Install mtools and `cdrtools` for `make iso`. The ISO build uses `mkisofs` from `cdrtools`.
 Set `MKISOFS` to the executable path if it lives outside `PATH`.
 
@@ -40,6 +41,28 @@ make run    # boot the ISO in QEMU
 Both BIOS and 64-bit UEFI start the same kernel. UEFI needs Secure Boot
 disabled and a 32-bit RGB or BGR GOP framebuffer of at least 640×400.
 The console accepts a PS/2 keyboard or COM1 at 115200 baud.
+
+### Portability checks
+
+`make smoke` boots a fresh ISO with the console on COM1. It checks shell
+editing and completion, startup path and ordered world lookup. It also
+changes the C launcher in `/src/nsh/src/main.c`, uses guest `cc` and
+`make install` to replace `/bin/sh`, and starts the replacement.
+
+`make smoke-lord` adds an opt-in COM2 relay and sends a real prompt to the
+host's `lord`. `make run-lord` opens the same setup interactively. Set
+`LORD=/path/to/lord` to pick the host executable. From the guest, use
+`echo "Reply with hello" | lord`. The host executable receives one text
+prompt on stdin with `--permission text`, and guest stdout, stderr and
+exit status come from that invocation. Provider authentication stays
+on the host. `make smoke-gen` also edits `gen` inside the guest, runs
+`make src` with a live prompt, compiles the resulting C, and installs it.
+The smoke and relay targets use Python 3 on the host.
+
+The console shell launcher calls the kernel-linked parser at
+`/lib/sh/core`. The standalone ISO boots from a RAM filesystem, so
+guest installs and configuration edits last until reboot. Persistent
+authentication and a guest-owned provider connection are still open.
 
 ## At the `@` prompt
 
@@ -59,6 +82,16 @@ use `<`, `>`, or `>>` anywhere in a pipeline. Both `|` and `^` make a pipe.
 Press Tab to complete command names and paths. When several names match,
 Tab extends their common prefix or lists the matches. After `cd`, it
 completes directory names. Use `./` to complete a local program by path.
+Ctrl-L clears the screen and redraws the line.
+
+The console shell reads `/etc/path` on startup. The file holds one absolute
+directory per line in lookup order. Try `PATH=/tmp/bin:$PATH` to add a
+directory to the current shell, or edit `/etc/path` and press Ctrl-D at the
+prompt to start a fresh console shell.
+
+`/etc/worlds` holds ordered prefixes. `world` shows the list,
+`universe etc/hello` lists all matching paths in that order,
+`name hello` looks across kinds, and `place / nsh` prints `/src/nsh`.
 
 Use `pwd` to print your current directory, `mkdir` and `rmdir` to manage
 directories, and `clear` to clear the console. `/etc/motd` is printed at
@@ -66,7 +99,7 @@ boot, and `hostname` reads `/etc/hostname`. Both files can be edited during
 the session. Rebooting restores the copies from the boot image.
 
 The shell adapts the early Toybox command loop and parser to jwnix's task
-and file tables, with the `@` prompt and `/bin` lookup of early Unix.
+and file tables, with the `@` prompt of early Unix.
 [Toybox source](https://github.com/landley/toybox/blob/39678e981ab1328ea2c47705623c50dad23369b7/toys/pending/sh.c)
 
 ## Edit a file with `vi`
@@ -92,7 +125,9 @@ cc hello.c
 ```
 
 `cc` accepts one `int main` with local integers, assignments, `+`, `-`, `*`,
-parentheses, `return`, `puts` with string literals, and `putchar`.
+parentheses, `return`, `puts` and `run` with string literals, and `putchar`.
+`run` passes along the caller's arguments and standard streams and returns
+the program's exit status.
 
 Enter `cat > hello.s`, type these lines, then press Ctrl-D on an empty line.
 
@@ -141,6 +176,7 @@ in [include/syscall.h](include/syscall.h).
 | 32 | `dup(fd)` | New descriptor sharing the file offset |
 | 33 | `dup2(fd, target)` | `target`, now sharing the file offset |
 | 39 | `getpid()` | Task ID |
+| 59 | `run(path)` | Exit status, with the caller's arguments and standard streams |
 | 60 | `exit(status)` | Ends the task |
 | 77 | `ftruncate(fd, length)` | `0`, resizes a writable file |
 | 78 | `readdir(fd, entry)` | `1` and fills `struct dirent`, or `0` at end of directory |

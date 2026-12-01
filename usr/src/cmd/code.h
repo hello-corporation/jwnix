@@ -20,5 +20,6 @@ bool same(struct word word, const char *name);
 bool number(const char **s, u64 *value);
 int character(const char **s);
 int translate(int argc, char **argv, const char *(*generate)(const char *, struct image *));
+int translate_file(const char *input, const char *output, const char *(*generate)(const char *, struct image *));
 
 #endif

@@ -1,5 +1,5 @@
-#ifndef JWNIX_STDLIB_H
-#define JWNIX_STDLIB_H
+#ifndef JWNIX_STRING_H
+#define JWNIX_STRING_H
 
 #include <types.h>
 

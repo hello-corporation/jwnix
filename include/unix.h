@@ -5,12 +5,12 @@
 #include <types.h>
 
 #define TASKS 8
+#define INODES 64
 #define FILE_BYTES 8192
 #define PATH_BYTES 2048
 #define AOUT "JWNX"
 #define AOUT_HEADER 4
 
-void unix_init(void *programs);
 int open(const char *path, int mode);
 int close(int fd);
 int read(int fd, void *data, int count);
@@ -30,26 +30,17 @@ int chdir(const char *path);
 int mkdir(const char *path);
 int rmdir(const char *path);
 int unlink(const char *path);
+const char *getpath(void);
+int setpath(const char *value);
+bool nextpath(const char **next, char dir[PATH_BYTES]);
+bool command_at(const char *dir, const char *name);
 
 int spawn(int argc, char **argv, int in, int out);
+int exec_path(const char *path, int argc, char **argv);
 void cancel(int pid);
 int wait(int pid);
 
 int print(int fd, const char *s);
 int error(const char *name, const char *message);
-int sh_main(int argc, char **argv);
-int ls(int argc, char **argv);
-int cat(int argc, char **argv);
-int rm(int argc, char **argv);
-int echo(int argc, char **argv);
-int cd(int argc, char **argv);
-int pwd(int argc, char **argv);
-int makedir(int argc, char **argv);
-int removedir(int argc, char **argv);
-int hostname(int argc, char **argv);
-int clear(int argc, char **argv);
-int vi_main(int argc, char **argv);
-int assemble(int argc, char **argv);
-int compile(int argc, char **argv);
 
 #endif

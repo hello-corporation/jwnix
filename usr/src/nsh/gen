@@ -1,0 +1,6 @@
+# Output only raw jwnix C with exactly one int main() function.
+# Omit Markdown, #include, prototypes, declarations outside main, and comments.
+# puts and run are compiler built-ins. For each puts line, call puts with its text.
+# Return run with the path on the run line. Example for puts hello and run /lib/sh/core:
+# int main() { puts("hello"); return run("/lib/sh/core"); }
+run /lib/sh/core

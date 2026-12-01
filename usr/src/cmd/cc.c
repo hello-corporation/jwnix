@@ -1,5 +1,5 @@
 #include "code.h"
-#include <stdlib.h>
+#include <string.h>
 
 #define LOCALS 16
 
@@ -64,6 +64,36 @@ static void move(struct image *out, u8 opcode, u32 value)
     imm32(out, value);
 }
 
+static int string_argument(struct compiler *cc, u8 register_operand, int terminator)
+{
+    struct image *out = cc->out;
+    if (!take(cc, '(') || !take(cc, '"'))
+        return -1;
+    byte(out, 0xe9);                     /* jump over the literal data */
+    int jump = out->len;
+    imm32(out, 0);
+    int start = out->len;
+    while (*cc->p != '"') {
+        int c = character(&cc->p);
+        if (c <= 0)
+            return -1;
+        byte(out, c);
+    }
+    cc->p++;
+    if (!take(cc, ')'))
+        return -1;
+    byte(out, terminator);
+    int size = out->len - start;
+    int end = out->len;
+    out->len = jump;
+    imm32(out, size);
+    out->len = end;
+    emit(out, "\x48\x8d");             /* lea register, [rip + displacement] */
+    byte(out, register_operand);
+    imm32(out, start - out->len - 4);
+    return size;
+}
+
 static bool expression(struct compiler *cc, int precedence);
 
 static bool atom(struct compiler *cc)
@@ -87,11 +117,19 @@ static bool atom(struct compiler *cc)
                 return false;
             move(out, 0xb8, val);
         } else {
-            int offset = local(cc, word(cc));
-            if (!offset)
-                return false;
-            emit(out, "\x8b\x45");       /* mov eax, [rbp + offset] */
-            byte(out, offset);
+            struct word name = word(cc);
+            if (same(name, "run")) {
+                if (string_argument(cc, 0x3d, 0) < 0) /* rdi */
+                    return false;
+                move(out, 0xb8, SYS_RUN);
+                emit(out, "\xcd\x80");
+            } else {
+                int offset = local(cc, name);
+                if (!offset)
+                    return false;
+                emit(out, "\x8b\x45");   /* mov eax, [rbp + offset] */
+                byte(out, offset);
+            }
         }
     }
     if (negative)
@@ -149,29 +187,9 @@ static bool statement(struct compiler *cc)
         write_stdout(out, 1);
         byte(out, 0x58);                 /* pop rax */
     } else if (same(name, "puts")) {
-        if (!take(cc, '(') || !take(cc, '"'))
+        int size = string_argument(cc, 0x35, '\n'); /* rsi */
+        if (size < 0)
             return false;
-        byte(out, 0xe9);                 /* jump over the literal data */
-        int jump = out->len;
-        imm32(out, 0);
-        int start = out->len;
-        while (*cc->p != '"') {
-            int c = character(&cc->p);
-            if (c <= 0)
-                return false;
-            byte(out, c);
-        }
-        cc->p++;
-        if (!take(cc, ')'))
-            return false;
-        byte(out, '\n');
-        int size = out->len - start;
-        int end = out->len;
-        out->len = jump;
-        imm32(out, size);
-        out->len = end;
-        emit(out, "\x48\x8d\x35");       /* lea rsi, [rip + displacement] */
-        imm32(out, start - out->len - 4);
         write_stdout(out, size);
     } else {
         int offset;
@@ -219,4 +237,9 @@ static const char *generate(const char *source, struct image *out)
 int compile(int argc, char **argv)
 {
     return translate(argc, argv, generate);
+}
+
+int compile_file(const char *input, const char *output)
+{
+    return translate_file(input, output, generate);
 }

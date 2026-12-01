@@ -1,5 +1,5 @@
 #include "code.h"
-#include <stdlib.h>
+#include <string.h>
 
 void byte(struct image *out, u8 value)
 {
@@ -106,9 +106,15 @@ int translate(int argc, char **argv, const char *(*generate)(const char *, struc
             input = argv[i];
         }
     }
-    if (!input)
-        goto usage;
+    if (input)
+        return translate_file(input, output, generate);
 
+usage:
+    return error(argv[0], "usage: [-o output] source");
+}
+
+int translate_file(const char *input, const char *output, const char *(*generate)(const char *, struct image *))
+{
     int fd = !strcmp(input, "-") ? 0 : open(input, O_READ);
     if (fd < 0)
         return error(input, "cannot open");
@@ -143,7 +149,4 @@ int translate(int argc, char **argv, const char *(*generate)(const char *, struc
     n = write(fd, out.bytes, out.len);
     close(fd);
     return n == out.len ? 0 : error(output, "write failed");
-
-usage:
-    return error(argv[0], "usage: [-o output] source");
 }

@@ -1,5 +1,5 @@
 #include "code.h"
-#include <stdlib.h>
+#include <string.h>
 
 struct label {
     struct word name;

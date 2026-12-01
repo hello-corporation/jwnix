@@ -92,7 +92,7 @@ MKISOFS = mkisofs# bootable iso
 
 # C PP
 CPPFLAGS += -Iinclude -Ikernel -Idrivers
-CFLAGS ?= -Os -Wall -Wextra
+CFLAGS ?= -Oz -Wall -Wextra
 
 # The OS
 KERNEL_CFLAGS := -std=gnu11 -m64 -ffreestanding -fpie -mno-red-zone -fshort-wchar \
@@ -102,7 +102,7 @@ KERNEL_CFLAGS := -std=gnu11 -m64 -ffreestanding -fpie -mno-red-zone -fshort-wcha
 # before ld links em.
 OBJECTS := $(addprefix .build/,boot/entry64.o drivers/keyboard.o kernel/main.o \
            kernel/terminal.o kernel/framebuffer.o kernel/stdlib.o kernel/unix.o kernel/etc.o \
-           usr/sh.o usr/cmd.o usr/vi.o usr/code.o usr/as.o usr/cc.o)
+           usr/sh.o usr/cmd.o usr/vi.o usr/code.o usr/as.o usr/cc.o usr/lord.o usr/universe.o usr/make.o)
 
 # old style firmware (bios)
 BIOS_OBJECTS := .build/boot/boot.o .build/boot/bios.o $(OBJECTS)
@@ -111,7 +111,7 @@ BIOS_OBJECTS := .build/boot/boot.o .build/boot/bios.o $(OBJECTS)
 EFI_OBJECTS := .build/boot/efi.o $(OBJECTS)
 
 # make targets that aren't files
-.PHONY: all iso qemu run clean
+.PHONY: all iso qemu run clean smoke smoke-lord smoke-gen run-lord
 
 # what happens when you just type 'make': it does whatever 'boot' is
 default: boot
@@ -172,7 +172,7 @@ iso: jasonwnix.iso
 	@mkdir -p $(@D)
 	$(AS) -f elf64 -MD $(@:.o=.d) -o $@ $<
 
-.build/kernel/etc.o: etc/hostname etc/motd
+.build/kernel/etc.o: etc/hostname etc/motd etc/path etc/worlds src/nsh/Makefile src/nsh/gen src/nsh/src/main.c
 
 .build/bios.elf: linker.ld $(BIOS_OBJECTS)
 	$(LD) -m elf_x86_64 -z noexecstack -T $< -o $@ $(BIOS_OBJECTS)
@@ -215,6 +215,18 @@ qemu: jasonwnix
 
 run: iso
 	$(QEMU) -cdrom jasonwnix.iso -boot order=d $(QOPT)
+
+smoke: iso
+	@bin/smoke "$(QEMU)" jasonwnix.iso
+
+smoke-lord: iso
+	@bin/smoke "$(QEMU)" jasonwnix.iso --lord "$(or $(LORD),lord)"
+
+smoke-gen: iso
+	@bin/smoke "$(QEMU)" jasonwnix.iso --lord "$(or $(LORD),lord)" --generate
+
+run-lord: iso
+	@bin/smoke "$(QEMU)" jasonwnix.iso --lord "$(or $(LORD),lord)" --interactive
 
 clean:
 	rm -rf .build
