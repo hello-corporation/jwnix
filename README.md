@@ -23,7 +23,7 @@ Enjoy! :)
 ## Build and boot
 
 On x86-64 Linux, install GNU Make, GCC, GNU binutils, NASM, and QEMU.
-The ISO also needs mtools and `mkisofs` from cdrtools.
+Install mtools and `cdrtools` for `make iso`. The ISO build uses `mkisofs` from `cdrtools`.
 Set `MKISOFS` to the executable path if it lives outside `PATH`.
 
 ```sh

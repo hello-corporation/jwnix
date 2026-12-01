@@ -60,7 +60,11 @@ jasonwnix: .build/bios.bin
 	$(CC) $(CFLAGS) $< -o $@
 
 jasonwnix.iso: jasonwnix .build/efi.img .build/iso-mbr
-	$(MKISOFS) -quiet -V JWNIX -G .build/bios.bin -b bios.img -c boot.cat \
+	@command -v "$(MKISOFS)" >/dev/null || { \
+		printf '%s\n' 'Building the ISO requires mkisofs. Install cdrtools or set MKISOFS to its executable path.' >&2; \
+		exit 1; \
+	}
+	"$(MKISOFS)" -quiet -V JWNIX -G .build/bios.bin -b bios.img -c boot.cat \
 		-eltorito-alt-boot -eltorito-platform efi -b efi.img -no-emul-boot \
 		-o $@ -graft-points bios.img=$< efi.img=.build/efi.img
 	.build/iso-mbr $@
