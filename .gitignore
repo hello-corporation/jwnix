@@ -2,4 +2,6 @@
 *.iso
 *.bin
 jasonwnix
+/jasonwnix-efi.img
+/.build/efi/
 /tags

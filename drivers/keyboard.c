@@ -8,8 +8,6 @@ struct keyboard  __kbd = {
     .last_key       = 0,
 };
 
-struct keyboard *kbd = &__kbd;
-
 unsigned char lowerkeys[] = {
     NUL,  ESC,  '1',  '2',  '3',  '4',  '5',  '6', /* 0x00 - 0x07 */
     '7',  '8',  '9',  '0',  '-',  '=',  BS,   TAB, /* 0x08 - 0x0f */
@@ -36,7 +34,7 @@ unsigned char keyboard_getkey(void)
 {
     /* Can also remove final movb, and change last line to :"=a"(c):: */
     unsigned char c = 0;
-    asm ("waitforstatus%=:\n\t"
+    asm volatile ("waitforstatus%=:\n\t"
         /* Read port 0x64, & check if low bit is 1 */
         "in   $0x64, %%al\n\t"
         "andb $0x01, %%al\n\t"
@@ -45,7 +43,7 @@ unsigned char keyboard_getkey(void)
         /* Read keypress from port 0x60 */
         "in   $0x60, %%al\n\t"
         "movb %%al, %0\n\t"
-        :"=r"(c)::"al"
+        :"=r"(c)::"al", "cc"
     );
 
     return c;

@@ -5,7 +5,8 @@ AS      = gas
 ASM     = nasm
 LD32    = ld -m elf_i386
 INCLUDE = -I include
-CFLAGS  = -m32 -ffreestanding -nostdlib -Wall -Wextra -fno-pic -fno-stack-protector $(INCLUDE)
+KERNEL_CFLAGS = -ffreestanding -Wall -Wextra -fno-stack-protector -mgeneral-regs-only $(INCLUDE)
+CFLAGS  = -m32 -nostdlib -fno-pic $(KERNEL_CFLAGS)
 SYSLOAD = 0x8000
 
 # Make the build nice to look at
@@ -40,8 +41,14 @@ include		$(patsubst %,%/Makefile,$(MODULES))
 # Names of the targets we'll define later, to build each subdirectory
 BUILDMODULES   = $(MODULES:%=build-%)
 
+EFI_DIR = .build/efi
+EFI_OBJECTS = $(addprefix $(EFI_DIR)/,boot/efi.o boot/entry64.o \
+	kernel/framebuffer.o $(filter-out kernel/entry32.o,$(obj)))
+EFI_CFLAGS = -m64 -Os -fpie -fshort-wchar -mno-red-zone \
+	-fno-asynchronous-unwind-tables -fno-unwind-tables $(KERNEL_CFLAGS)
 
-%.o: %.c
+
+%.o: %.c Makefile
 	$(Q)$(CCMSG)"$<"
 	$(Q)$(CC) -c -o $@ $< $(CFLAGS)
 
@@ -59,16 +66,46 @@ syntax-examples:
 	$(Q)$(MSG)$(filter drivers/%,$(obj))
 	$(Q)$(MSG)$(foreach o,$(filter kernel/%,$(obj)),$$(basename $o))
 
-bootloader:
-	$(Q)$(ASMSG)boot/boot.asm
-	$(Q)$(ASM) -f bin -o boot/boot.{bin,asm}
+bootloader: boot/boot.bin
 
-jasonwnix: $(BUILDMODULES)
+boot/boot.bin: boot/boot.asm boot/gdt.asm boot/interrupt16.asm
+	$(Q)$(ASMSG)boot/boot.asm
+	$(Q)$(ASM) -f bin -o $@ $<
+
+jasonwnix: boot/boot.bin $(BUILDMODULES) linker.ld
 	$(Q)$(MSG)obj = $(obj)
 	$(Q)$(MSG)"Linking object files"
 	$(Q)$(LD32) -T linker.ld --oformat=binary -o kernel.bin $(obj)
 	$(Q)$(MSG)"Making bootable image"
 	$(Q)cat boot/boot.bin kernel.bin > jasonwnix
+
+efi: jasonwnix-efi.img
+
+$(EFI_DIR)/%.o: %.c Makefile
+	$(Q)mkdir -p $(@D)
+	$(Q)$(CC) $(EFI_CFLAGS) -MMD -MP -c $< -o $@
+
+$(EFI_DIR)/%.o: %.asm
+	$(Q)mkdir -p $(@D)
+	$(Q)$(ASM) -f elf64 -MD $(@:.o=.d) -o $@ $<
+
+$(EFI_DIR)/kernel.elf: boot/efi.ld $(EFI_OBJECTS)
+	$(Q)$(LD) -m elf_x86_64 -pie --no-dynamic-linker -z noexecstack -z text -T $< -o $@ $(EFI_OBJECTS)
+
+$(EFI_DIR)/BOOTX64.EFI: $(EFI_DIR)/kernel.elf
+	$(Q)objcopy -O pei-x86-64 --subsystem efi-app --strip-all \
+		-j .text -j .rodata -j .data -j .bss -j .reloc $< $@
+
+jasonwnix-efi.img: $(EFI_DIR)/BOOTX64.EFI
+	$(Q)mformat -C -f 1440 -i $@ ::
+	$(Q)mmd -i $@ ::/EFI ::/EFI/BOOT
+	$(Q)mcopy -i $@ $< ::/EFI/BOOT/
+
+iso: jasonwnix.iso
+
+jasonwnix.iso: jasonwnix-efi.img
+	$(Q)mkisofs -quiet -eltorito-platform efi -b efi.img -no-emul-boot \
+		-o $@ -graft-points efi.img=$<
 
 
 # Here's where all the magic lives
@@ -94,6 +131,11 @@ clean:
 	$(Q)$(MSG)"Cleaning source tree"
 	$(Q)find -type f -regextype egrep -regex \
 		'.*\.(bin|o)' -exec rm '{}' ';'
+	$(Q)rm -rf $(EFI_DIR)
+	$(Q)rm -f jasonwnix-efi.img jasonwnix.iso
 
 .PHONY: subdirs $(MODULES)
-.PHONY: all clean
+.PHONY: all clean bootloader efi iso $(BUILDMODULES)
+
+.DELETE_ON_ERROR:
+-include $(EFI_OBJECTS:.o=.d)

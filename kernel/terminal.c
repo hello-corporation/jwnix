@@ -3,6 +3,10 @@
 #include <stdlib.h>
 #include <types.h>
 
+#ifdef __x86_64__
+#include <framebuffer.h>
+#endif
+
 /* Begin cursor functions */
 #define CHARSIZE    2
 #define VGAWIDTH    80
@@ -21,13 +25,19 @@ unsigned short cursor;  /* Make this depend on term->row and term->col */
 struct terminal __term = {
     .fg_color   = COLOR_LIGHT_GREY,
     .bg_color   = COLOR_BLACK,
+#ifdef __i386__
     .buffer     = (u16*) VGABASE,
     .row        = CURSOR_START_LINE,
+#endif
     .col        = 0,
-}, *term = &__term;
+};
+
+/* Refer to the object directly so EFI needs no pointer relocation. */
+#define term (&__term)
 
 void cursor_draw(void)
 {
+#ifdef __i386__
     /* Update the cursor location in memory */
     cursor = term->col + VGA_WIDTH*term->row;
 
@@ -36,6 +46,7 @@ void cursor_draw(void)
     outb(BYTE0(cursor), 0x3d5);
     outb(0x0e, 0x3d4);
     outb(BYTE1(cursor), 0x3d5);
+#endif
 }
 
 void cursor_init(void)
@@ -65,11 +76,10 @@ u16 make_vgaentry(u8 character)
 /* uses global term variable */
 void terminal_initialize(void)
 {
-    u32 x, y, index;
+    u32 x, y;
     for (y = 0; y < VGA_HEIGHT; y++) {
         for (x = 0; x < VGA_WIDTH; x++ ) {
-            index = y * VGA_WIDTH + x;
-            term->buffer[index] = make_vgaentry(' ');
+            terminal_putentryat(' ', x, y);
         }
     }
 }
@@ -78,8 +88,12 @@ void terminal_initialize(void)
 /* uses global term variable */
 void terminal_putentryat(unsigned char c, unsigned int x, unsigned int y)
 {
+#ifdef __i386__
     u32 index = y * VGA_WIDTH + x;
     term->buffer[index] = make_vgaentry(c);
+#else
+    framebuffer_putentryat(make_vgaentry(c), x, y);
+#endif
 }
 
 
@@ -92,17 +106,17 @@ void terminal_putchar(unsigned char c)
     if (c == 0x00)
         return;
     else if (c == BS) {
-        terminal_putentryat(' ', --term->col, term->row);
         if (term->col == 0) {
-            if (term->row == 0) {
+            if (term->row == 0)
                 return;
-            } else {
-                term->col = VGA_WIDTH;
-                --term->row;
-            }
+            term->col = VGA_WIDTH;
+            --term->row;
         }
+        terminal_putentryat(' ', --term->col, term->row);
     } else if (c == LF) {
         term->col = 0, ++term->row;
+        if (term->row == VGA_HEIGHT)
+            term->row = 0;
     } else if (c == TAB) {
         for (i = 0; i < 4; i++)
             terminal_putchar(' ');
@@ -119,7 +133,7 @@ void terminal_putchar(unsigned char c)
  
 void terminal_writestring(const char *str)
 {
-    u32 i, len = strlen(str);
+    size_t i, len = strlen(str);
     for (i = 0; i < len; i++)
         terminal_putchar(str[i]);
 }
@@ -162,7 +176,8 @@ void terminal_print_word(u16 c)
 unsigned char terminal_handle_keyboard_input(void)
 {
     unsigned char c = 0;
-    extern struct keyboard *kbd;
+    extern struct keyboard __kbd;
+    struct keyboard *kbd = &__kbd;
 
     c = keyboard_getkey();
 

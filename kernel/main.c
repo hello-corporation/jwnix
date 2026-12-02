@@ -1,5 +1,4 @@
-#include <terminal.h>
-#include <keyboard.h>
+#include <common.h>
 
 void print_init_msg(void)
 {
@@ -8,6 +7,7 @@ void print_init_msg(void)
     terminal_set_fg_color(COLOR_LIGHT_GREY);
 }
 
+#ifdef __i386__
 char *videomode             = (char *)0x0449; // byte
 char *video_base_io_port    = (char *)0x0463; // word
 char *hard_drives_detected  = (char *)0x0475; // byte
@@ -51,15 +51,18 @@ static void print_bios_data_area_info(void)
     terminal_writestring("======================================\n");
     terminal_set_fg_color(COLOR_LIGHT_GREY);
 }
+#endif
 
 
 void start_kernel(void)
 {
     cursor_init();
     print_init_msg();
+#ifdef __i386__
     print_bios_data_area_info();
 
     /* Idle loop. Stop CPU until next interrupt. */
     while (1) asm("hlt\n");
+#endif
 }
 

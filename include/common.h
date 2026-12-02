@@ -3,7 +3,9 @@
 
 #include <keyboard.h>
 #include <terminal.h>
-#include <string.h>
+#include <stdlib.h>
 #include <types.h>
+
+void start_kernel(void);
 
 #endif /* _COMMON_H */
